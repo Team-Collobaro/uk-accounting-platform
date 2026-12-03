@@ -19,6 +19,8 @@ interface VoiceAssistantSidebarProps {
   hookText?: string
   /** Explainer video ids the page shows for this section, in the order the tutor presents them */
   videos?: string[]
+  /** When false (e.g. while the module start countdown is running), waits before starting the tutor */
+  readyToStart?: boolean
 }
 
 // none → offered (welcome + "watch with your tutor") → presenting → done
@@ -77,6 +79,7 @@ export default function VoiceAssistantSidebar({
   partTitle,
   currentSection,
   videos = NO_VIDEOS,
+  readyToStart = true,
 }: VoiceAssistantSidebarProps) {
   const [messages, setMessages] = useState<Message[]>([])
   const [videoFlow, setVideoFlowState] = useState<VideoFlow>('none')
@@ -95,6 +98,7 @@ export default function VoiceAssistantSidebar({
   const [sessionId, setSessionId] = useState<string | undefined>()
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [voiceUnlocked, setVoiceUnlocked] = useState(false)
+  const [audioBlocked, setAudioBlocked] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
   const [convState, setConvState] = useState<ConvState>('idle')
   const [liveTranscript, setLiveTranscript] = useState('')
@@ -129,6 +133,9 @@ export default function VoiceAssistantSidebar({
   const autoRestartListeningRef = useRef(false)
   const discardTranscriptRef = useRef(false)
   const speechRunRef = useRef(0)
+  const speechWatchdogRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const blockedSpeechRef = useRef<string | null>(null)
+  const micActivatedRef = useRef(false)
 
   // Sentence-by-sentence speech: on-device Kokoro voice, browser voice as fallback
   type SpeechItem = { text: string; run: number; audio: Promise<string | null> }
@@ -184,6 +191,7 @@ export default function VoiceAssistantSidebar({
   // Invalidate old utterance callbacks before cancelling so they cannot reset a new turn.
   const stopSpeaking = useCallback(() => {
     speechRunRef.current += 1
+    clearTimeout(speechWatchdogRef.current)
     autoRestartListeningRef.current = false
     window.speechSynthesis.cancel()
     speechQueueRef.current.forEach((i) => { i.audio.then((u) => { if (u) URL.revokeObjectURL(u) }) })
@@ -232,6 +240,16 @@ export default function VoiceAssistantSidebar({
 
   const fetchNeural = useCallback((text: string): Promise<string | null> => localSpeak(normaliseForSpeech(text)), [])
 
+  const handleAudioBlocked = useCallback((text: string, advance: () => void) => {
+    clearTimeout(speechWatchdogRef.current)
+    blockedSpeechRef.current = text
+    audioElRef.current = null
+    setAudioBlocked(true)
+    setIsSpeaking(false)
+    setConvState('idle')
+    advance()
+  }, [])
+
   const speakBrowser = useCallback((text: string, run: number, done: () => void) => {
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.rate = 0.93 * speedRef.current
@@ -240,13 +258,44 @@ export default function VoiceAssistantSidebar({
     if (preferred) utterance.voice = preferred
     const sync = new TextLipSync(text, utterance.rate)
     textSyncRef.current = sync
+    let startedSpeaking = false
+    clearTimeout(speechWatchdogRef.current)
+    speechWatchdogRef.current = setTimeout(() => {
+      if (!startedSpeaking && run === speechRunRef.current) {
+        window.speechSynthesis.cancel()
+        handleAudioBlocked(text, done)
+      }
+    }, 1800)
     utterance.addEventListener('boundary', (e) => { if (run === speechRunRef.current) sync.boundary(e.charIndex, e.name) })
     // The mouth starts with the sound, not when the browser first reports the utterance started
-    whenAudible(utterance, () => { if (run !== speechRunRef.current) return; sync.start(); setIsSpeaking(true); setConvState('speaking'); setIsSpeechPaused(false) })
-    utterance.onend = () => { if (run !== speechRunRef.current) return; sync.finish(); done() }
-    utterance.onerror = () => { if (run !== speechRunRef.current) return; done() }
+    whenAudible(utterance, () => {
+      startedSpeaking = true
+      clearTimeout(speechWatchdogRef.current)
+      if (run !== speechRunRef.current) return
+      setAudioBlocked(false)
+      blockedSpeechRef.current = null
+      sync.start()
+      setIsSpeaking(true)
+      setConvState('speaking')
+      setIsSpeechPaused(false)
+    })
+    utterance.onend = () => {
+      clearTimeout(speechWatchdogRef.current)
+      if (run !== speechRunRef.current) return
+      sync.finish()
+      done()
+    }
+    utterance.onerror = (e) => {
+      clearTimeout(speechWatchdogRef.current)
+      if (run !== speechRunRef.current) return
+      if (e.error === 'not-allowed') {
+        handleAudioBlocked(text, done)
+        return
+      }
+      done()
+    }
     window.speechSynthesis.speak(utterance)
-  }, [])
+  }, [handleAudioBlocked])
 
   const pumpSpeech = useCallback(() => {
     if (speechPlayingRef.current) return
@@ -283,12 +332,28 @@ export default function VoiceAssistantSidebar({
       textSyncRef.current = new TextLipSync(item.text)
       el.playbackRate = speedRef.current
       // 'playing' fires when sound actually starts ('play' fires before the audio is ready)
-      el.onplaying = () => { if (run !== speechRunRef.current) return; setIsSpeaking(true); setConvState('speaking'); setIsSpeechPaused(false) }
+      el.onplaying = () => {
+        if (run !== speechRunRef.current) return
+        setAudioBlocked(false)
+        blockedSpeechRef.current = null
+        setIsSpeaking(true)
+        setConvState('speaking')
+        setIsSpeechPaused(false)
+      }
       el.onended = () => { trackRef.current = null; URL.revokeObjectURL(url); next() }
       el.onerror = () => { URL.revokeObjectURL(url); if (run === speechRunRef.current) { audioElRef.current = null; speakBrowser(item.text, run, next) } }
-      el.play().catch(() => { URL.revokeObjectURL(url); if (run === speechRunRef.current) { audioElRef.current = null; speakBrowser(item.text, run, next) } })
+      el.play().catch((err: unknown) => {
+        URL.revokeObjectURL(url)
+        if (run !== speechRunRef.current) return
+        if (err instanceof DOMException && err.name === 'NotAllowedError') {
+          handleAudioBlocked(item.text, next)
+          return
+        }
+        audioElRef.current = null
+        speakBrowser(item.text, run, next)
+      })
     })
-  }, [speakBrowser])
+  }, [speakBrowser, handleAudioBlocked])
   pumpRef.current = pumpSpeech
 
   // Speak each sentence as soon as it has streamed in, instead of waiting for the whole reply
@@ -415,11 +480,11 @@ export default function VoiceAssistantSidebar({
       const sectionDone = !isAutoStart
         && (/\[\[DONE\]\]/.test(fullResponse) || (phaseAtSend === 'WRAP' && /\[\[NEXT\]\]/.test(fullResponse)))
 
-      // After AI speaks, auto-restart listening
+      // After AI speaks, auto-restart listening only if the student has activated the mic
       endSpeech(fullResponse, () => {
         setConvState('idle')
         if (sectionDone) setAdvanceIn(AUTO_ADVANCE_SECONDS)
-        else autoRestartListeningRef.current = true
+        else if (micActivatedRef.current) autoRestartListeningRef.current = true
       })
       // Without voice there is no speech to wait for
       if (sectionDone && (!voiceUnlockedRef.current || isMutedRef.current)) setAdvanceIn(AUTO_ADVANCE_SECONDS)
@@ -456,6 +521,8 @@ export default function VoiceAssistantSidebar({
     }
     if (isRecognitionActiveRef.current) return  // Already running
     try {
+      micActivatedRef.current = true
+      setAudioBlocked(false)
       setVoiceError(null)
       discardTranscriptRef.current = false
       autoRestartListeningRef.current = false
@@ -568,12 +635,37 @@ export default function VoiceAssistantSidebar({
     }
   }, [])
 
-  // Called from the user's tap, which lets the browser play the tutor's voice
+  // Called from the user's tap or after the module countdown, enabling tutor speech
   const unlockAudio = useCallback(() => {
     startOutputClock()
     voiceUnlockedRef.current = true
     setVoiceUnlocked(true)
   }, [])
+
+  // Unlocks browser audio after an autoplay block (e.g. direct page reload with no prior click)
+  const resumeBlockedAudio = useCallback(() => {
+    unlockAudio()
+    setAudioBlocked(false)
+    window.dispatchEvent(new Event(EXPLAINER_EVENTS.unlockAudio))
+    const text = blockedSpeechRef.current
+    blockedSpeechRef.current = null
+    if (!presentingRef.current && text && !isMutedRef.current) {
+      beginSpeech()
+      endSpeech(text, () => setConvState('idle'))
+    }
+  }, [unlockAudio, beginSpeech, endSpeech])
+
+  // If the browser blocked autoplay, unlock automatically on the user's very first interaction
+  useEffect(() => {
+    if (!audioBlocked) return
+    const onGesture = () => resumeBlockedAudio()
+    window.addEventListener('pointerdown', onGesture, { once: true, capture: true })
+    window.addEventListener('keydown', onGesture, { once: true, capture: true })
+    return () => {
+      window.removeEventListener('pointerdown', onGesture, { capture: true })
+      window.removeEventListener('keydown', onGesture, { capture: true })
+    }
+  }, [audioBlocked, resumeBlockedAudio])
 
   // Start recognition directly from the user's gesture, including permission retries.
   const unlockAndStart = useCallback(() => {
@@ -710,13 +802,14 @@ export default function VoiceAssistantSidebar({
     return () => clearTimeout(t)
   }, [advanceIn])
 
-  // Auto-start AI greeting on mount
+  // Auto-start AI tutor immediately once the module countdown finishes (no play click needed)
   useEffect(() => {
-    if (hasStarted.current || !moduleId) return
+    if (!readyToStart || hasStarted.current || !moduleId) return
     hasStarted.current = true
-    const t = setTimeout(() => startLessonRef.current(), 600)
-    return () => clearTimeout(t)
-  }, [moduleId])
+    sectionIdRef.current = currentSection?.sectionId
+    unlockAudio()
+    startLessonRef.current()
+  }, [readyToStart, moduleId, currentSection?.sectionId, unlockAudio])
 
   // Load the section's teaching points and reset the lesson loop
   useEffect(() => {
@@ -737,8 +830,12 @@ export default function VoiceAssistantSidebar({
     return () => { cancelled = true }
   }, [moduleId, currentSection?.sectionId])
 
-  // Restart on section change
+  // Restart on section change (only after the module start countdown has completed)
   useEffect(() => {
+    if (!readyToStart) {
+      sectionIdRef.current = currentSection?.sectionId
+      return
+    }
     if (sectionIdRef.current === currentSection?.sectionId) return
     sectionIdRef.current = currentSection?.sectionId
     autoRestartListeningRef.current = false
@@ -759,10 +856,10 @@ export default function VoiceAssistantSidebar({
     setAdvanceIn(null)
     presentingRef.current = false
     queueRef.current = []
-    const t = setTimeout(() => { hasStarted.current = true; startLessonRef.current() }, 400)
+    const t = setTimeout(() => { hasStarted.current = true; startLessonRef.current() }, 350)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSection?.sectionId])
+  }, [currentSection?.sectionId, readyToStart])
 
   const sendReply = (message: string) => {
     const msg = message.trim()
@@ -849,15 +946,27 @@ export default function VoiceAssistantSidebar({
     : (convState === 'processing' || isStreaming) ? 'thinking'
     : 'idle'
 
+  const statusDotClass =
+    isSpeaking ? 'is-speaking'
+    : convState === 'listening' ? 'is-listening'
+    : (convState === 'processing' || isStreaming) ? 'is-thinking'
+    : ''
+
+  const pillClass = [
+    'tutor-pill',
+    convState === 'listening' ? 'is-listening' : '',
+    isSpeechPaused ? 'is-paused' : '',
+  ].filter(Boolean).join(' ')
+
   return (
-    <div style={{ width: '340px', flexShrink: 0, borderLeft: '1px solid rgba(148,163,184,0.2)', background: 'var(--bg-alt)', display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+    <div className="tutor-sidebar">
 
       {/* Header */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(148,163,184,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+      <div className="tutor-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ width: 8, height: 8, borderRadius: '50%', background: isSpeaking ? '#10b981' : convState === 'listening' ? '#ef4444' : '#94a3b8', transition: 'background 0.3s' }} />
-          <span style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>AI Tutor</span>
-          {isStreaming && <span style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 11, color: '#94a3b8', fontStyle: 'italic' }}>typing…</span>}
+          <div className={`tutor-status-dot ${statusDotClass}`} />
+          <span className="tutor-title">AI Tutor</span>
+          {isStreaming && <span className="tutor-typing">typing…</span>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -866,19 +975,25 @@ export default function VoiceAssistantSidebar({
             onChange={(e) => changeSpeed(Number(e.target.value))}
             title="Speaking speed"
             aria-label="Speaking speed"
-            style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 11, color: 'var(--ink)', background: 'transparent', border: '1px solid rgba(148,163,184,0.35)', borderRadius: 8, padding: '3px 4px', cursor: 'pointer' }}
+            className="tutor-speed-select"
           >
             {SPEEDS.map((s) => (
-              <option key={s} value={s} style={{ background: 'var(--bg-alt)', color: 'var(--ink)' }}>{s}x</option>
+              <option key={s} value={s}>{s}x</option>
             ))}
           </select>
           {voiceUnlocked && (
-            <button onClick={toggleMute} title={isMuted ? 'Unmute' : 'Mute'} style={{ background: 'none', border: 'none', cursor: 'pointer', color: isMuted ? '#94a3b8' : '#64748b', display: 'flex', alignItems: 'center', padding: 4 }}>
+            <button
+              type="button"
+              onClick={toggleMute}
+              title={isMuted ? 'Unmute' : 'Mute'}
+              aria-label={isMuted ? 'Unmute tutor' : 'Mute tutor'}
+              className={`tutor-icon-btn ${isMuted ? 'is-muted' : ''}`}
+            >
               {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
           )}
           {!voiceSupported && (
-            <span style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 10, color: '#f59e0b', background: 'rgba(245,158,11,0.1)', padding: '2px 8px', borderRadius: 10 }}>
+            <span className="tutor-voice-badge">
               Voice input unavailable
             </span>
           )}
@@ -889,99 +1004,97 @@ export default function VoiceAssistantSidebar({
       <div style={{ padding: '10px 12px 0', flexShrink: 0 }}>
         <VoiceRibbon mode={tutorMode} getSound={getSound} getLevel={getLevel} height={150} />
         {localVoiceNote && (
-          <div role="status" style={{ marginTop: 6, textAlign: 'center', fontFamily: '"Montserrat", sans-serif', fontSize: 11, color: '#94a3b8' }}>{localVoiceNote}</div>
+          <div role="status" className="tutor-note">{localVoiceNote}</div>
         )}
       </div>
 
       {/* Video overview: offer, then what the tutor is presenting */}
       {videoFlow === 'offered' && videoInfo === null && (
-        <div style={{ margin: '10px 12px 0', padding: '12px 14px', borderRadius: 12, background: 'linear-gradient(135deg, rgba(53,224,255,0.1), rgba(79,123,255,0.12))', border: '1px solid rgba(53,224,255,0.35)', flexShrink: 0 }}>
-          <div style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 10, fontWeight: 700, letterSpacing: '0.14em', color: '#35a9d6', marginBottom: 8 }}>
+        <div className="tutor-video-card">
+          <div className="tutor-video-kicker" style={{ marginBottom: 8 }}>
             {videos[0] === moduleId ? 'VIDEO OVERVIEW' : 'SECTION VIDEO'} · ABOUT {videos.length > 1 ? 2 : 1} MIN
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button type="button" onClick={watchWithTutor}
-              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '9px 12px', border: 0, borderRadius: 999, background: 'linear-gradient(135deg, #35e0ff, #4f7bff)', color: '#05101f', fontFamily: '"Montserrat", sans-serif', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+            <button type="button" onClick={watchWithTutor} className="tutor-primary-btn">
               <Play size={14} fill="currentColor" /> Watch with your tutor
             </button>
-            <button type="button" onClick={skipVideo}
-              style={{ padding: '9px 6px', border: 0, background: 'none', color: 'var(--ink)', opacity: 0.7, fontFamily: '"Montserrat", sans-serif', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+            <button type="button" onClick={skipVideo} className="tutor-ghost-btn" style={{ padding: '9px 6px' }}>
               Skip
             </button>
           </div>
         </div>
       )}
       {videoInfo && videoInfo.state !== 'ended' && (videoFlow === 'offered' || videoFlow === 'presenting') && (
-        <div style={{ margin: '10px 12px 0', padding: '10px 12px', borderRadius: 12, background: 'rgba(53,224,255,0.08)', border: '1px solid rgba(53,224,255,0.3)', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-          <button type="button" onClick={() => controlVideo(videoInfo.state === 'playing' ? 'pause' : 'play')}
+        <div className="tutor-video-card is-presenting">
+          <button
+            type="button"
+            onClick={() => controlVideo(videoInfo.state === 'playing' ? 'pause' : 'play')}
             aria-label={videoInfo.state === 'playing' ? 'Pause the video' : 'Resume the video'}
-            style={{ width: 32, height: 32, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: '50%', border: 0, background: 'linear-gradient(135deg, #35e0ff, #4f7bff)', color: '#05101f', cursor: 'pointer' }}>
+            className="tutor-video-play-btn"
+          >
             {videoInfo.state === 'playing' ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" style={{ marginLeft: 1 }} />}
           </button>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 10, fontWeight: 700, letterSpacing: '0.12em', color: '#35a9d6' }}>
+            <div className="tutor-video-kicker" style={{ letterSpacing: '0.12em' }}>
               {videoInfo.state === 'playing' ? 'PRESENTING' : 'PAUSED'} · {videoInfo.scene + 1}/{videoInfo.total}
             </div>
-            <div style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 12.5, fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{videoInfo.heading}</div>
+            <div style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{videoInfo.heading}</div>
           </div>
-          <button type="button" onClick={skipVideo}
-            style={{ padding: '6px 4px', border: 0, background: 'none', color: 'var(--ink)', opacity: 0.7, fontFamily: '"Montserrat", sans-serif', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <button type="button" onClick={skipVideo} className="tutor-ghost-btn" style={{ fontSize: 11.5 }}>
             Skip to lesson
           </button>
         </div>
       )}
       {advanceIn !== null && (
-        <div role="status" style={{ margin: '10px 12px 0', padding: '10px 12px', borderRadius: 12, background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.35)', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div role="status" className="tutor-complete-card">
           <div style={{ flex: 1, minWidth: 0, fontFamily: '"Montserrat", sans-serif' }}>
-            <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.12em', color: '#22a55a' }}>SECTION COMPLETE</div>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>Moving on in {advanceIn}s…</div>
+            <div className="tutor-complete-kicker">SECTION COMPLETE</div>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>Moving on in {advanceIn}s…</div>
           </div>
-          <button type="button" onClick={() => setAdvanceIn(0)}
-            style={{ padding: '7px 12px', border: 0, borderRadius: 999, background: '#22a55a', color: '#fff', fontFamily: '"Montserrat", sans-serif', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <button type="button" onClick={() => setAdvanceIn(0)} className="tutor-complete-btn">
             Next now
           </button>
-          <button type="button" onClick={() => setAdvanceIn(null)}
-            style={{ padding: '6px 4px', border: 0, background: 'none', color: 'var(--ink)', opacity: 0.7, fontFamily: '"Montserrat", sans-serif', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <button type="button" onClick={() => setAdvanceIn(null)} className="tutor-ghost-btn" style={{ fontSize: 11.5 }}>
             Stay here
           </button>
         </div>
       )}
 
-      {/* Unlock prompt */}
-      {!voiceUnlocked && videoFlow !== 'offered' && (
-        <div onClick={unlockAndStart} style={{ margin: '10px 12px 0', padding: '10px 14px', borderRadius: 10, background: 'rgba(124,58,237,0.12)', border: '1px solid rgba(124,58,237,0.35)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          <Mic size={14} style={{ color: '#7c3aed', flexShrink: 0 }} />
-          <span style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 12, color: '#7c3aed', lineHeight: 1.4, fontWeight: 600 }}>
+      {/* Audio unlock fallback: only shown if the browser blocked unmuted autoplay */}
+      {audioBlocked && !isMuted && (
+        <button type="button" onClick={resumeBlockedAudio} className="tutor-unlock-btn">
+          <Volume2 size={14} style={{ flexShrink: 0 }} />
+          <span>
+            Browser paused audio — tap here to enable tutor voice
+          </span>
+        </button>
+      )}
+
+      {/* Unlock prompt (fallback if readyToStart is active and voice is not yet unlocked) */}
+      {readyToStart && !voiceUnlocked && videoFlow !== 'offered' && (
+        <button type="button" onClick={unlockAndStart} className="tutor-unlock-btn">
+          <Mic size={14} style={{ flexShrink: 0 }} />
+          <span>
             Tap to start voice conversation with your tutor
           </span>
-        </div>
+        </button>
       )}
 
       {/* Interactive Avatar Pill */}
       {voiceUnlocked && (
         <div style={{ padding: '24px 24px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <button
+            type="button"
             onClick={
               convState === 'speaking' ? startListeningFn :
               canListen ? startListeningFn : 
               convState === 'listening' ? stopListening : undefined
             }
             disabled={convState === 'processing' || !voiceSupported}
+            className={pillClass}
             style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              background: convState === 'listening' ? 'rgba(239, 68, 68, 0.12)' : (isSpeechPaused ? 'rgba(245, 158, 11, 0.12)' : 'linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(124, 58, 237, 0.15))'),
-              color: convState === 'listening' ? '#ef4444' : (isSpeechPaused ? '#f59e0b' : '#7c3aed'),
-              border: `1px solid ${convState === 'listening' ? 'rgba(239, 68, 68, 0.25)' : (isSpeechPaused ? 'rgba(245, 158, 11, 0.25)' : 'rgba(124, 58, 237, 0.25)')}`,
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
-              padding: '10px 24px', borderRadius: 40,
-              boxShadow: convState === 'listening' 
-                ? '0 0 0 6px rgba(239,68,68,0.1)' 
-                : '0 4px 14px rgba(124, 58, 237, 0.08)',
               cursor: (canListen || convState === 'listening' || convState === 'speaking') ? 'pointer' : 'default',
-              transition: 'all 0.3s ease',
-              animation: convState === 'listening' ? 'pulse-ring 1.5s ease-out infinite' : 'none',
-              opacity: convState === 'processing' ? 0.9 : 1
+              opacity: convState === 'processing' ? 0.9 : 1,
             }}
           >
             {/* Icon / Animation */}
@@ -1013,9 +1126,13 @@ export default function VoiceAssistantSidebar({
             </span>
           </button>
           {isSpeaking && (
-            <button type="button" onClick={togglePause}
+            <button
+              type="button"
+              onClick={togglePause}
               aria-label={isSpeechPaused ? 'Resume tutor speech' : 'Pause tutor speech'}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: 'none', border: 'none', color: 'var(--ink)', cursor: 'pointer', fontSize: 12 }}>
+              className="tutor-ghost-btn"
+              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px' }}
+            >
               {isSpeechPaused ? <Play size={14} /> : <Pause size={14} />}
               {isSpeechPaused ? 'Resume tutor' : 'Pause tutor'}
             </button>
@@ -1024,39 +1141,32 @@ export default function VoiceAssistantSidebar({
       )}
 
       {voiceError && (
-        <div role="alert" style={{ margin: '0 12px 8px', padding: '10px 12px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', color: 'var(--ink)', fontSize: 12, lineHeight: 1.5 }}>
+        <div role="alert" className="tutor-alert-warn">
           {voiceError}
         </div>
       )}
 
       {/* Live transcript while speaking */}
       {liveTranscript && (
-        <div style={{ margin: '0 12px 6px', padding: '8px 12px', borderRadius: 10, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', flexShrink: 0 }}>
-          <span style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 12, color: '#ef4444', fontStyle: 'italic' }}>"{liveTranscript}"</span>
+        <div className="tutor-transcript">
+          <span>"{liveTranscript}"</span>
         </div>
       )}
 
       {/* Messages */}
       <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {messages.length === 0 && !isStreaming && (
-          <p style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 13, color: '#94a3b8', textAlign: 'center', marginTop: 12, fontStyle: 'italic' }}>
-            Your AI tutor is starting up…
+          <p className="tutor-empty">
+            {readyToStart ? 'Your AI tutor is starting up…' : 'Getting ready to study…'}
           </p>
         )}
         {messages.map((msg, idx) => {
           const isLast = idx === messages.length - 1
           return (
             <div key={idx} style={{ display: 'flex', justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start' }}>
-              <div style={{
-                maxWidth: '92%', padding: '8px 12px',
-                borderRadius: msg.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                background: msg.role === 'user' ? '#7c3aed' : 'rgba(148,163,184,0.15)',
-                color: msg.role === 'user' ? '#fff' : 'var(--ink)',
-                fontFamily: '"Montserrat", sans-serif', fontSize: 13, lineHeight: 1.5,
-                whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-              }}>
+              <div className={`tutor-bubble ${msg.role === 'user' ? 'tutor-bubble-user' : 'tutor-bubble-assistant'}`}>
                 {msg.content === '' && isLast && isStreaming
-                  ? <span style={{ opacity: 0.5 }}>thinking…</span>
+                  ? <span style={{ opacity: 0.55 }}>thinking…</span>
                   : msg.role === 'assistant' ? <TutorMessage content={msg.content} /> : msg.content}
               </div>
             </div>
@@ -1066,17 +1176,15 @@ export default function VoiceAssistantSidebar({
 
       {showQuickReplies && (
         <div role="group" aria-label="Suggested replies" style={{ padding: '8px 12px 10px', flexShrink: 0 }}>
-          <span style={{ display: 'block', marginBottom: 7, fontSize: 11, color: 'var(--ink)', opacity: 0.65 }}>Quick replies</span>
+          <span className="tutor-quick-label">Quick replies</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {videos.length > 0 && (
-              <button type="button" onClick={explainWithVideo}
-                style={{ padding: '7px 10px', borderRadius: 16, border: '1px solid rgba(124,58,237,0.5)', background: 'rgba(124,58,237,0.14)', color: 'var(--ink)', fontFamily: '"Montserrat", sans-serif', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              <button type="button" onClick={explainWithVideo} className="tutor-chip is-featured">
                 Explain with the video
               </button>
             )}
             {QUICK_REPLIES.map(reply => (
-              <button key={reply.label} type="button" onClick={() => sendReply(reply.message)}
-                style={{ padding: '7px 10px', borderRadius: 16, border: '1px solid rgba(124,58,237,0.25)', background: 'rgba(124,58,237,0.06)', color: 'var(--ink)', fontFamily: '"Montserrat", sans-serif', fontSize: 12, cursor: 'pointer' }}>
+              <button key={reply.label} type="button" onClick={() => sendReply(reply.message)} className="tutor-chip">
                 {reply.label}
               </button>
             ))}
@@ -1085,7 +1193,7 @@ export default function VoiceAssistantSidebar({
       )}
 
       {/* Text input fallback */}
-      <div style={{ padding: '8px 10px 12px', borderTop: '1px solid rgba(148,163,184,0.2)', display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
+      <div className="tutor-input-bar">
         <input
           ref={inputRef}
           value={input}
@@ -1093,27 +1201,21 @@ export default function VoiceAssistantSidebar({
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleTextSend() } }}
           placeholder={voiceUnlocked ? 'Or type a reply…' : 'Type your reply…'}
           disabled={isStreaming}
-          style={{ flex: 1, padding: '8px 12px', borderRadius: 18, border: '1px solid rgba(148,163,184,0.3)', background: 'var(--bg)', color: 'var(--ink)', fontFamily: '"Montserrat", sans-serif', fontSize: 12, outline: 'none', opacity: isStreaming ? 0.6 : 1 }}
+          className="tutor-input"
+          style={{ opacity: isStreaming ? 0.6 : 1 }}
         />
         <button
+          type="button"
           onClick={handleTextSend}
           disabled={isStreaming || !input.trim()}
-          style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', background: isStreaming || !input.trim() ? 'rgba(148,163,184,0.2)' : '#7c3aed', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: isStreaming || !input.trim() ? 'default' : 'pointer', transition: 'background 0.2s', flexShrink: 0 }}
+          aria-label="Send message"
+          className="tutor-send-btn"
         >
           <Send size={13} />
         </button>
       </div>
 
       <style>{`
-        @keyframes pulse-ring {
-          0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.4); }
-          70% { box-shadow: 0 0 0 12px rgba(239,68,68,0); }
-          100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
-        }
-        @keyframes ripple {
-          0% { transform: scale(0.5); opacity: 1; }
-          100% { transform: scale(1.5); opacity: 0; }
-        }
         @keyframes dot-pulse {
           0%, 80%, 100% { transform: scale(0); }
           40% { transform: scale(1); }

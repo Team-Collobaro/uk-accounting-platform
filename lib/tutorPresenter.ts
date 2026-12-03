@@ -16,6 +16,8 @@ export const EXPLAINER_EVENTS = {
   control: 'explainer:control',
   /** The tutor started talking; the video pauses. */
   tutorSpeaking: 'tutor:speaking',
+  /** A user gesture unlocked browser audio; any muted-by-policy narration can start now. */
+  unlockAudio: 'tutor:unlock-audio',
 } as const
 
 export interface ExplainerIdDetail {

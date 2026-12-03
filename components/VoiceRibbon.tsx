@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react'
 import { BANDS, type HeardSound } from '@/lib/lipSync'
+import { useTheme } from '@/context/ThemeContext'
 
 export type VoiceMode = 'idle' | 'listening' | 'thinking' | 'speaking'
 
@@ -18,9 +19,9 @@ const LABEL: Record<VoiceMode, string> = {
   idle: 'Tutor ready', listening: 'Tutor listening', thinking: 'Tutor thinking', speaking: 'Tutor speaking',
 }
 
-// The voice as soft ribbons of light, mirrored above and below a thin line: magenta on the left
-// shading to blue on the right, swelling out of the line in the middle and tapering away at the ends.
-// Their outline is the sound being heard: its low pitches in the middle, higher ones further out.
+// The voice as soft ribbons of light, mirrored above and below a thin line: UKATI teal on the left
+// shading through mint-aqua to gold on the right, swelling out of the line in the middle and tapering
+// away at the ends. Their outline is the sound being heard: low pitches in the middle, higher ones further out.
 const POINTS = 160
 // Each ribbon: how its hills ripple along the line, how fast they roll, and how much of the voice it takes
 const RIBBONS = [
@@ -29,18 +30,30 @@ const RIBBONS = [
   { freq: 5.5, speed: 0.8, phase: 3.7, gain: 0.7 },
   { freq: 12.0, speed: 1.9, phase: 5.1, gain: 0.55 },
 ]
-const PINK = [255, 64, 200] as const
-const VIOLET = [150, 70, 255] as const
-const BLUE = [70, 90, 255] as const
+
+const DARK_PALETTE = {
+  left: [79, 179, 196] as const,   // --ac-cyan (#4fb3c4)
+  mid: [88, 206, 168] as const,    // teal-to-mint bridge
+  right: [212, 165, 55] as const,  // --accent / --gold (#d4a537)
+}
+
+const LIGHT_PALETTE = {
+  left: [15, 110, 130] as const,   // --ac-cyan light (#0f6e82)
+  mid: [21, 143, 108] as const,    // teal-to-green bridge
+  right: [184, 138, 34] as const,  // --accent / --gold light (#b88a22)
+}
 
 export default function VoiceRibbon({ mode, getSound, getLevel, height = 190 }: VoiceRibbonProps) {
+  const { effective } = useTheme()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const modeRef = useRef<VoiceMode>(mode)
   const soundRef = useRef<(() => HeardSound | null) | undefined>(getSound)
   const levelRef = useRef<(() => number) | undefined>(getLevel)
+  const isLightRef = useRef(effective === 'light')
   modeRef.current = mode
   soundRef.current = getSound
   levelRef.current = getLevel
+  isLightRef.current = effective === 'light'
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -108,14 +121,16 @@ export default function VoiceRibbon({ mode, getSound, getLevel, height = 190 }: 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, w, h)
 
-      // Magenta to violet to blue, left to right, fading out at both ends
+      // Theme-aware UKATI palette: teal to mint-aqua to gold, fading out at both ends
+      const isLight = isLightRef.current
+      const palette = isLight ? LIGHT_PALETTE : DARK_PALETTE
       const across = (alpha: number) => {
         const g = ctx.createLinearGradient(0, 0, w, 0)
-        g.addColorStop(0, `rgba(${PINK.join(',')},0)`)
-        g.addColorStop(0.18, `rgba(${PINK.join(',')},${alpha})`)
-        g.addColorStop(0.5, `rgba(${VIOLET.join(',')},${alpha})`)
-        g.addColorStop(0.82, `rgba(${BLUE.join(',')},${alpha})`)
-        g.addColorStop(1, `rgba(${BLUE.join(',')},0)`)
+        g.addColorStop(0, `rgba(${palette.left.join(',')},0)`)
+        g.addColorStop(0.18, `rgba(${palette.left.join(',')},${alpha})`)
+        g.addColorStop(0.5, `rgba(${palette.mid.join(',')},${alpha})`)
+        g.addColorStop(0.82, `rgba(${palette.right.join(',')},${alpha})`)
+        g.addColorStop(1, `rgba(${palette.right.join(',')},0)`)
         return g
       }
 
@@ -132,12 +147,12 @@ export default function VoiceRibbon({ mode, getSound, getLevel, height = 190 }: 
         swell[i] = Math.min(1.1, 0.04 + 1.15 * s) * taper
       }
 
-      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalCompositeOperation = isLight ? 'source-over' : 'lighter'
       RIBBONS.forEach((ribbon, r) => {
         const top: number[] = []
         for (let i = 0; i <= POINTS; i++) {
           const x = -1 + (2 * i) / POINTS
-          // Each ribbon's own rolling hills, so the layers cross and part as in the picture
+          // Each ribbon's own rolling hills, so the layers cross and part smoothly
           const hills = 0.55 + 0.45 * Math.sin(x * ribbon.freq + clock * ribbon.speed + ribbon.phase)
           top.push(swell[i] * hills * ribbon.gain * reach)
         }
@@ -147,13 +162,15 @@ export default function VoiceRibbon({ mode, getSound, getLevel, height = 190 }: 
         top.forEach((a, i) => ctx.lineTo((i / POINTS) * w, mid - a))
         for (let i = POINTS; i >= 0; i--) ctx.lineTo((i / POINTS) * w, mid + top[i] * 0.82)
         ctx.closePath()
-        ctx.fillStyle = across(0.16 + 0.04 * (RIBBONS.length - r))
+        ctx.fillStyle = across((isLight ? 0.14 : 0.16) + 0.04 * (RIBBONS.length - r))
         ctx.fill()
-        // A bright edge on each ribbon, above and below
-        ctx.lineWidth = 1.3
-        ctx.strokeStyle = across(0.75)
-        ctx.shadowColor = r % 2 ? `rgba(${BLUE.join(',')},0.8)` : `rgba(${PINK.join(',')},0.8)`
-        ctx.shadowBlur = 8
+        // A crisp glowing edge on each ribbon, above and below
+        ctx.lineWidth = isLight ? 1.4 : 1.3
+        ctx.strokeStyle = across(isLight ? 0.85 : 0.78)
+        ctx.shadowColor = r % 2
+          ? `rgba(${palette.right.join(',')},${isLight ? 0.45 : 0.75})`
+          : `rgba(${palette.left.join(',')},${isLight ? 0.45 : 0.75})`
+        ctx.shadowBlur = isLight ? 5 : 8
         ctx.beginPath()
         top.forEach((a, i) => (i ? ctx.lineTo((i / POINTS) * w, mid - a) : ctx.moveTo(0, mid - a)))
         ctx.stroke()
@@ -165,7 +182,7 @@ export default function VoiceRibbon({ mode, getSound, getLevel, height = 190 }: 
       ctx.globalCompositeOperation = 'source-over'
 
       // The thin line running the whole width
-      ctx.fillStyle = across(0.9)
+      ctx.fillStyle = across(isLight ? 0.92 : 0.9)
       ctx.fillRect(w * 0.03, mid - 0.6, w * 0.94, 1.2)
     }
     frame()
@@ -177,7 +194,7 @@ export default function VoiceRibbon({ mode, getSound, getLevel, height = 190 }: 
   }, [height])
 
   return (
-    <div style={{ position: 'relative', width: '100%', height, borderRadius: 14, overflow: 'hidden', background: 'radial-gradient(ellipse at 50% 50%, #10195a 0%, #070b2c 70%)' }}>
+    <div className="tutor-ribbon-stage" style={{ height }}>
       <canvas ref={canvasRef} style={{ display: 'block', width: '100%', height }} aria-hidden="true" />
       <span role="status" aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
         {LABEL[mode]}

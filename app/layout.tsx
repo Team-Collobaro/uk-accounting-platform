@@ -39,6 +39,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       {/* eslint-disable-next-line @next/next/no-sync-scripts */}
       <head>
+        <meta name="color-scheme" content="dark light" />
         {/* Anti-flash: sets data-theme before CSS is applied */}
         <script dangerouslySetInnerHTML={{ __html: antiFowtScript }} />
       </head>

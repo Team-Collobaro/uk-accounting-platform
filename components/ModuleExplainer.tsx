@@ -79,6 +79,7 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
   const [muted, setMuted] = useState(false)
   const [showText, setShowText] = useState(false)
   const [compact, setCompact] = useState(false)
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false)
 
   const stageRef = useRef<HTMLDivElement>(null)
   const runRef = useRef(0)
@@ -86,12 +87,14 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
   const progressRef = useRef(0)
   const playingRef = useRef(false)
   const mutedRef = useRef(false)
+  const autoplayBlockedRef = useRef(false)
   const speedRef = useRef(1)
   const modeRef = useRef<NarrationMode>(null)
   const nextRef = useRef<() => void>(() => {})
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const rafRef = useRef(0)
   const holdRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const speechWatchdogRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const audioCache = useRef(new Map<number, Promise<string | null>>())
   // Narration mouth shapes for the tutor's lips: each clip analysed once, before it first plays
   const trackCache = useRef(new Map<number, Promise<AudioLipTrack | null>>())
@@ -149,12 +152,18 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
     return () => clearTimeout(t)
   }, [fetchAudio])
 
+  const setAudioBlocked = useCallback((blocked: boolean) => {
+    autoplayBlockedRef.current = blocked
+    setAutoplayBlocked(blocked)
+  }, [])
+
   // Stops whatever is narrating and invalidates its callbacks. Leaves speechSynthesis alone
   // unless this player owns it, so the AI tutor's own speech is never cut off from here.
   const haltNarration = useCallback(() => {
     setVoice(false)
     runRef.current += 1
     clearTimeout(holdRef.current)
+    clearTimeout(speechWatchdogRef.current)
     cancelAnimationFrame(rafRef.current)
     if (audioRef.current) {
       audioRef.current.onended = null
@@ -204,13 +213,31 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
     if (gb) u.voice = gb
     const sync = new TextLipSync(scene.narration, u.rate)
     textSyncRef.current = sync
-    whenAudible(u, () => { if (run === runRef.current && playingRef.current) { sync.start(); setVoice(true); followSpeech(sync, run) } })
+    let startedSpeaking = false
+    clearTimeout(speechWatchdogRef.current)
+    speechWatchdogRef.current = setTimeout(() => {
+      if (!startedSpeaking && run === runRef.current && playingRef.current) {
+        window.speechSynthesis.cancel()
+        setAudioBlocked(true)
+        startTimer(scene, run)
+      }
+    }, 1800)
+    whenAudible(u, () => {
+      startedSpeaking = true
+      clearTimeout(speechWatchdogRef.current)
+      setAudioBlocked(false)
+      if (run === runRef.current && playingRef.current) { sync.start(); setVoice(true); followSpeech(sync, run) }
+    })
     u.onboundary = (e) => {
       if (run !== runRef.current) return
       sync.boundary(e.charIndex, e.name)
     }
-    u.onend = () => { if (run === runRef.current) { sync.finish(); nextRef.current() } }
+    u.onend = () => {
+      clearTimeout(speechWatchdogRef.current)
+      if (run === runRef.current) { sync.finish(); nextRef.current() }
+    }
     u.onerror = (e) => {
+      clearTimeout(speechWatchdogRef.current)
       if (run !== runRef.current) return
       // Cancelled by someone else (e.g. the AI tutor started talking): stop here, resume later
       if (e.error === 'interrupted' || e.error === 'canceled') {
@@ -219,11 +246,16 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
         setPlaying(false)
         return
       }
+      if (e.error === 'not-allowed') {
+        setAudioBlocked(true)
+        startTimer(scene, run)
+        return
+      }
       nextRef.current()
     }
     modeRef.current = 'speech'
     window.speechSynthesis.speak(u)
-  }, [setP, setVoice, startTimer, followSpeech])
+  }, [setP, setVoice, setAudioBlocked, startTimer, followSpeech])
 
   // Moves the picture and subtitles every frame with the words heard (not the coarse timeupdate event)
   const followClip = useCallback((el: HTMLAudioElement, run: number) => {
@@ -299,11 +331,19 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
     modeRef.current = 'audio'
     textSyncRef.current = new TextLipSync(scene.narration)
     // The voice is audible: the mouth may move, and the picture and subtitles follow the narration
-    el.onplaying = () => { if (run === runRef.current) { setVoice(true); followClip(el, run) } }
+    el.onplaying = () => { if (run === runRef.current) { setAudioBlocked(false); setVoice(true); followClip(el, run) } }
     el.onended = () => nextRef.current()
     el.onerror = () => { if (run === runRef.current) speakBrowser(scene, run) }
-    el.play().catch(() => { if (run === runRef.current) speakBrowser(scene, run) })
-  }, [scenes, haltNarration, fetchAudio, speakBrowser, startTimer, setP, setVoice, followClip])
+    el.play().catch((err: unknown) => {
+      if (run !== runRef.current) return
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        setAudioBlocked(true)
+        startTimer(scene, run)
+        return
+      }
+      speakBrowser(scene, run)
+    })
+  }, [scenes, haltNarration, fetchAudio, speakBrowser, startTimer, setP, setVoice, setAudioBlocked, followClip])
 
   const play = useCallback(() => {
     // The AI tutor stops talking, and any other video on the page pauses
@@ -402,15 +442,25 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
     const onOtherPlay = (e: Event) => {
       if ((e as CustomEvent<ExplainerIdDetail>).detail?.id !== videoId && playingRef.current) pauseRef.current()
     }
+    const onUnlockAudio = () => {
+      if (!autoplayBlockedRef.current) return
+      setAudioBlocked(false)
+      startOutputClock()
+      if (playingRef.current && modeRef.current === 'timer' && !mutedRef.current) {
+        void playScene(sceneRef.current)
+      }
+    }
     window.addEventListener(EXPLAINER_EVENTS.present, onPresent)
     window.addEventListener(EXPLAINER_EVENTS.control, onControl)
     window.addEventListener(EXPLAINER_EVENTS.play, onOtherPlay)
+    window.addEventListener(EXPLAINER_EVENTS.unlockAudio, onUnlockAudio)
     return () => {
       window.removeEventListener(EXPLAINER_EVENTS.present, onPresent)
       window.removeEventListener(EXPLAINER_EVENTS.control, onControl)
       window.removeEventListener(EXPLAINER_EVENTS.play, onOtherPlay)
+      window.removeEventListener(EXPLAINER_EVENTS.unlockAudio, onUnlockAudio)
     }
-  }, [videoId])
+  }, [videoId, playScene, setAudioBlocked])
 
   // Tell the tutor what the video is doing, so its avatar speaks along with the narration
   useEffect(() => {
@@ -499,10 +549,33 @@ export default function ModuleExplainer({ videoId, moduleNumber, moduleTitle, sc
           <Backdrop accent={accent} reduceMotion={reduceMotion} />
 
           {/* HUD */}
-          <div style={{ position: 'absolute', top: '3.5%', left: '3.5%', right: '3.5%', display: 'flex', justifyContent: 'space-between', fontFamily: MONO, fontSize: fs(1.25, 9), letterSpacing: '0.16em', color: 'rgba(232,240,252,0.55)', pointerEvents: 'none', zIndex: 2 }}>
+          <div style={{ position: 'absolute', top: '3.5%', left: '3.5%', right: '3.5%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: MONO, fontSize: fs(1.25, 9), letterSpacing: '0.16em', color: 'rgba(232,240,252,0.55)', pointerEvents: 'none', zIndex: 2 }}>
             <span>{badge} · EXPLAINER</span>
             <span>{String(sceneIdx + 1).padStart(2, '0')} / {String(scenes.length).padStart(2, '0')}</span>
           </div>
+
+          {autoplayBlocked && playing && !muted && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setAudioBlocked(false)
+                startOutputClock()
+                window.dispatchEvent(new Event(EXPLAINER_EVENTS.unlockAudio))
+                void playScene(sceneRef.current)
+              }}
+              style={{
+                position: 'absolute', top: '11%', right: '3.5%', zIndex: 4,
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                padding: '6px 12px', borderRadius: 999, border: 0,
+                background: 'linear-gradient(135deg, #e2b547, #b88a22)', color: '#091820',
+                fontFamily: SANS, fontSize: 11.5, fontWeight: 700, cursor: 'pointer',
+                boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
+              }}
+            >
+              <Volume2 size={13} /> Tap for sound
+            </button>
+          )}
 
           <AnimatePresence mode="wait">
             <motion.div

@@ -40,6 +40,7 @@ import AntiCheatWrapper, { SecurityIncidentItem } from '@/components/AntiCheatWr
 import ProctoringCamera from '@/components/ProctoringCamera'
 import MobileDeviceStatus from '@/components/MobileDeviceStatus'
 import VoiceAssistantSidebar from '@/components/VoiceAssistantSidebar'
+import ModuleCountdown from '@/components/ModuleCountdown'
 import ModuleExplainer from '@/components/ModuleExplainer'
 import type { ExplainerScene } from '@/lib/explainer'
 import { sectionVideoId, SECTION_COMPLETE_EVENT } from '@/lib/tutorPresenter'
@@ -62,6 +63,7 @@ export default function CourseLessonPage() {
   const [contentHtml, setContentHtml] = useState('')
   const [quizPassed, setQuizPassed] = useState(false)
   const [lockedByModule, setLockedByModule] = useState<string | null>(null)
+  const [countdownDoneModuleId, setCountdownDoneModuleId] = useState<string | null>(null)
 
   const [isViolatingProctoring, setIsViolatingProctoring] = useState(false)
   const [proctoringWarning, setProctoringWarning] = useState('')
@@ -312,6 +314,12 @@ export default function CourseLessonPage() {
   }, [moduleId, sessionKey])
 
   useEffect(() => {
+    if (moduleData && isKnowledgeCheck && countdownDoneModuleId !== moduleId) {
+      setCountdownDoneModuleId(moduleId)
+    }
+  }, [moduleData, isKnowledgeCheck, countdownDoneModuleId, moduleId])
+
+  useEffect(() => {
     if (currentSection?.section_id) {
       sessionStorage.setItem(sectionKey, currentSection.section_id)
     }
@@ -553,8 +561,29 @@ export default function CourseLessonPage() {
     ...(currentSection?.explainer?.length && !isKnowledgeCheck ? [sectionVideoId(moduleId, currentSection.section_id)] : []),
   ]
 
+  const showModuleCountdown =
+    Boolean(moduleData) &&
+    !lockedByModule &&
+    !isKnowledgeCheck &&
+    countdownDoneModuleId !== moduleId
+
+  const tutorReadyToStart =
+    Boolean(moduleData) &&
+    Boolean(currentSection) &&
+    !lockedByModule &&
+    !isKnowledgeCheck &&
+    countdownDoneModuleId === moduleId
+
   return (
     <div id="lesson-screen" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', fontFamily: '"Charter", Georgia, serif' }}>
+      {showModuleCountdown && moduleData && (
+        <ModuleCountdown
+          key={moduleId}
+          moduleNumber={moduleNumber}
+          moduleTitle={moduleData.module_title}
+          onComplete={() => setCountdownDoneModuleId(moduleId)}
+        />
+      )}
       {showResumeNotice && (
         <div
           role="dialog"
@@ -1321,6 +1350,7 @@ export default function CourseLessonPage() {
       </div>
     ) : (
       <VoiceAssistantSidebar
+        key={moduleId}
         moduleId={moduleId}
         moduleTitle={moduleData?.module_title}
         partNumber={partNumber}
@@ -1331,6 +1361,7 @@ export default function CourseLessonPage() {
           sectionOrder: currentSection.section_order,
         } : undefined}
         videos={lessonVideos}
+        readyToStart={tutorReadyToStart}
       />
     )}
   </div>
