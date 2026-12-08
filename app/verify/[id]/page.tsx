@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { getCertificate } from '@/lib/supabase-server'
+import { getCourseForCertificateTitle } from '@/lib/courses'
 import { CheckCircle2, XCircle, Shield, Calendar, User, Award } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
@@ -80,7 +81,9 @@ export default async function VerifyPage({ params }: { params: { id: string } })
 
           <div className="text-center bg-brand-50 rounded-xl py-5 px-6 border border-brand-100">
             <p className="font-bold text-brand-900 text-lg">{certificate.courseTitle}</p>
-            <p className="text-brand-600 text-sm mt-1">150-Hour Professional Development Programme</p>
+            <p className="text-brand-600 text-sm mt-1">
+              {getCourseForCertificateTitle(certificate.courseTitle).certificateSubtitle}
+            </p>
           </div>
 
           <div className="grid grid-cols-3 gap-4">

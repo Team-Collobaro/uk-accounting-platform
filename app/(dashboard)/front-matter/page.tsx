@@ -1,6 +1,6 @@
 import React from 'react'
 import Link from 'next/link'
-import { PARTS, MODULE_TITLES } from '@/lib/courseData'
+import { PARTS, MODULE_TITLES, COURSE_2_PARTS, COURSE_3_PARTS, getModuleCode } from '@/lib/courseData'
 
 export default function FrontMatterPage() {
   return (
@@ -101,6 +101,92 @@ export default function FrontMatterPage() {
                   </React.Fragment>
                 ))}
 
+              </div>
+            </section>
+
+            <hr className="sec thick" />
+
+            <section id="vcfo-welcome">
+              <h1 className="book-title">Course 2 · Virtual CFO<br />&amp; <em>Fractional FD</em></h1>
+              <div className="book-sub">An advanced ~55-hour advisory course unlocked after completing Course 1. Built for accountants moving beyond compliance into genuine strategic value for owner-managed UK businesses.</div>
+
+              <div className="callout info">
+                <span className="label">Who this course is for</span>
+                <p>Graduates of Course 1 and qualified or part-qualified ACA / ACCA / AAT / CIMA accountants servicing UK SME clients. Assumes you can already prepare a set of accounts, file a CT600, and run payroll — and teaches how to deliver the strategic advisory work that commands £600–£3,500/month retainers.</p>
+              </div>
+
+              <div className="callout warn">
+                <span className="label">A note on AI and your career</span>
+                <p>Routine compliance work (data entry, basic bank reconciliations, simple VAT returns, FRS 105 micro-entity accounts) is rapidly automating. Professional accountability stays with the human accountant, while value migrates to judgement, negotiation, board counsel, and trust. Across 29 modules (8 Foundation + 21 Track A), you build a complete Virtual CFO service line.</p>
+              </div>
+
+              <div className="callout tip">
+                <span className="label">How each module works</span>
+                <p>Every Virtual CFO module includes: <strong>(1) Interactive 5-scene SVG animated explainer</strong> with UK narration &amp; audio cues; <strong>(2) Learning objectives</strong>; <strong>(3) Technical frameworks, live model sheets, client scripts &amp; playbooks</strong>; <strong>(4) Real UK SME case studies</strong>; <strong>(5) Module summary</strong>; and <strong>(6) Proctored Knowledge Check MCQs</strong> (70% pass unlocks the next module).</p>
+              </div>
+            </section>
+
+            <section id="vcfo-contents" style={{ marginTop: 32 }}>
+              <h2>Course 2 Contents — Virtual CFO / Fractional FD</h2>
+              <div className="master-toc">
+                <h2>Foundation + Track A · 29 Modules</h2>
+                {COURSE_2_PARTS.map((part) => (
+                  <React.Fragment key={part.key}>
+                    <h3>{part.badge} &middot; {part.title}</h3>
+                    <ul>
+                      {part.modules.map((modId) => (
+                        <li key={modId}>
+                          <Link href={`/course/${modId}`}>
+                            {getModuleCode(modId)} &middot; {MODULE_TITLES[modId]}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </React.Fragment>
+                ))}
+              </div>
+            </section>
+
+            <hr className="sec thick" />
+
+            <section id="tax-welcome">
+              <h1 className="book-title">Course 3 · Tax Investigations<br />&amp; <em>Disputes</em></h1>
+              <div className="book-sub">A ~40-hour specialist course unlocked after completing Course 2 (Virtual CFO). Built for UK accountants who want to handle HMRC enquiries, disclosures, penalties, ADR, and Tax Tribunals with calm authority.</div>
+
+              <div className="callout info">
+                <span className="label">Who this course is for</span>
+                <p>Accountants who have completed Course 1 (UK Accounting &amp; Tax) and Course 2 (Virtual CFO / Fractional FD) and want to build one of the highest-margin, most AI-resistant specialisms in UK practice. Assumes full grounding in Income Tax, Corporation Tax, VAT, and CGT, and teaches the strategy, statutory boundaries, and negotiation craft required when HMRC opens a compliance check or alleges fraud.</p>
+              </div>
+
+              <div className="callout warn">
+                <span className="label">Why this specialism survives AI</span>
+                <p>AI can prepare a return; it cannot represent a frightened client across a table from an HMRC inspector. Tax investigation defence is built on judgement under uncertainty, reading statutory boundaries (TMA 1970, FA 2007 Schedule 24, FA 2008 Schedule 36), managing COP8/COP9 risk, and calm settlement negotiation.</p>
+              </div>
+
+              <div className="callout tip">
+                <span className="label">How each Track B module works</span>
+                <p>Every module includes: <strong>(1) Interactive 5-scene SVG animated explainer</strong> with optional UK narration &amp; audio cues; <strong>(2) Learning objectives</strong>; <strong>(3) Statutory frameworks, annotated HMRC enquiry letters &amp; tactical playbooks</strong>; <strong>(4) Real-world UK tax dispute case studies</strong>; <strong>(5) Module summary</strong>; and <strong>(6) Proctored Knowledge Check MCQs</strong> (70% pass unlocks the next module).</p>
+              </div>
+            </section>
+
+            <section id="tax-contents" style={{ marginTop: 32 }}>
+              <h2>Course 3 Contents — Track B · Tax Investigations &amp; Disputes</h2>
+              <div className="master-toc">
+                <h2>Track B · 20 Specialist Modules</h2>
+                {COURSE_3_PARTS.map((part) => (
+                  <React.Fragment key={part.key}>
+                    <h3>{part.badge} &middot; {part.title}</h3>
+                    <ul>
+                      {part.modules.map((modId) => (
+                        <li key={modId}>
+                          <Link href={`/course/${modId}`}>
+                            {getModuleCode(modId)} &middot; {MODULE_TITLES[modId]}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </React.Fragment>
+                ))}
               </div>
             </section>
 

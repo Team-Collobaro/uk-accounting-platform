@@ -4,58 +4,15 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { createClientComponentClient } from '@/lib/supabase'
+import { useSelectedCourse } from '@/components/SelectedCourseContext'
 import {
-  TrendingUp, CheckCircle2, Brain, Flame, Target,
-  Zap, AlertTriangle, BookOpen, Clock
+  ALL_MODULE_TITLES,
+  getCourseProgress,
+  getModuleCode,
+} from '@/lib/courses'
+import {
+  CheckCircle2, Brain, Target, Zap, AlertTriangle, Lock,
 } from 'lucide-react'
-
-// Basic duplicated constants
-const MODULE_TITLES: Record<string, string> = {
-  m01: 'UK Compliance Landscape',       m02: 'UK Business Structures',
-  m03: 'Double-Entry Bookkeeping',      m04: 'Chart of Accounts',
-  m05: 'Bookkeeping Cycle',             m06: 'Source Documents',
-  m07: 'Cash vs Accruals Basis',        m08: 'Dext',
-  m09: 'Xero',                          m10: 'QuickBooks Online',
-  m11: 'Sage Business Cloud',           m12: 'FreeAgent',
-  m13: 'VAT Fundamentals',              m14: 'VAT Schemes',
-  m15: 'VAT on Goods',                  m16: 'VAT on Services',
-  m17: 'VAT on Land & Property',        m18: 'Partial Exemption',
-  m19: 'VAT Errors & Penalties',        m20: 'Making Tax Digital (VAT)',
-  m21: 'PAYE Fundamentals',             m22: 'Statutory Payments',
-  m23: 'Auto-Enrolment Pensions',       m24: 'Benefits in Kind & P11D',
-  m25: 'Year-End Payroll',              m26: 'CIS',
-  m27: 'Year-End Process',              m28: 'Adjusting Journals',
-  m29: 'FRS 105 Micro-Entity',          m30: 'FRS 102 Section 1A',
-  m31: 'FRS 102 Full',                  m32: 'Disclosure Reasoning',
-  m33: 'iXBRL Tagging',                 m34: 'Companies House Filing',
-  m35: 'Corporation Tax Fundamentals',  m36: 'Adjusting to Taxable Profit',
-  m37: 'Capital Allowances',            m38: 'R&D Tax Relief',
-  m39: 'Loss & Group Relief',           m40: 'CT600 Walkthrough',
-  m41: 'SA100 Main Return',             m42: 'SA103 Self-Employment',
-  m43: 'SA105 Property Income',         m44: 'SA108 Capital Gains',
-  m45: 'SA104 Partnership Income',      m46: 'SA109 Residence & Domicile',
-  m47: 'Tax Calculation & PoA',         m48: 'SA Reliefs',
-  m49: 'Choosing a Structure',          m50: 'Sole Trader Setup',
-  m51: 'Partnership Setup',             m52: 'Ltd Company Setup',
-  m53: 'LLP Setup',                     m54: 'Charity Registration',
-  m55: 'Sole Trader → Ltd',             m56: 'Partnership → LLP / Ltd',
-  m57: 'First-Year Filings',            m58: 'Sole Trader Cessation',
-  m59: 'Partnership Cessation',         m60: 'Ltd Strike-Off (DS01)',
-  m61: "Members' Voluntary Liquidation",m62: "Creditors' Voluntary Liquidation",
-  m63: 'Compulsory Liquidation',        m64: 'Administration & CVA',
-  m65: 'Final Accounts on Cessation',   m66: 'Capital Distributions & BADR',
-  m67: 'Ltd → Sole Trader',             m68: 'Sole Trader → Partnership',
-  m69: 'Partnership → Ltd',             m70: 'Group Restructuring',
-  m71: 'Ltd → Charity / CIO',           m72: 'Asset Sale vs Share Sale',
-  m73: 'Demergers',                     m74: 'Reconstructions',
-  m75: 'IR35 / Off-Payroll',            m76: 'Inheritance Tax',
-  m77: 'Stamp Duty Land Tax',           m78: 'CGT Reliefs',
-  m79: 'Trusts',                        m80: 'Non-Domiciled Status',
-  m81: 'HMRC Enquiries',                m82: 'Penalty Regimes',
-  m83: 'AML & MLR 2017',                m84: 'Professional Ethics',
-  m85: 'Engagement Letters',            m86: 'GDPR for Accountants',
-  m87: 'Professional Indemnity Insurance',
-}
 
 interface ProgressData {
   completedModules: string[]
@@ -88,6 +45,7 @@ function ProgressRing({ pct, color, size = 120 }: { pct: number; color: string; 
 export default function ProgressPage() {
   const router = useRouter()
   const supabase = createClientComponentClient()
+  const { selectedCourseId, setSelectedCourseId } = useSelectedCourse()
   const [progress, setProgress] = useState<ProgressData | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -113,48 +71,96 @@ export default function ProgressPage() {
     )
   }
 
-  const completedCount = progress?.completedModules.length ?? 0
-  const totalCount = 87
-  const percentage = progress?.overallPercentage ?? 0
+  const completedSet = new Set(progress?.completedModules ?? [])
+  const c1 = getCourseProgress('uk-accounting', completedSet)
+  const c2 = getCourseProgress('uk-virtual-cfo', completedSet)
+  const c3 = getCourseProgress('uk-tax-investigations', completedSet)
   const avgScore = progress?.avgQuizScore ?? 0
 
   return (
     <div style={{ minHeight: '100vh', padding: '40px 28px', maxWidth: 1400, margin: '0 auto', color: 'var(--text-primary)' }}>
-      
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 30 }}>
-
         <div>
-          <h1 style={{ fontWeight: 800, margin: '0 0 4px' }} className="text-2xl">Progress & Analytics</h1>
-          <p style={{ color: 'var(--text-tertiary)', margin: 0 }} className="text-small">Track your performance across the curriculum</p>
+          <h1 style={{ fontWeight: 800, margin: '0 0 4px' }} className="text-2xl">Progress &amp; Analytics</h1>
+          <p style={{ color: 'var(--text-tertiary)', margin: 0 }} className="text-small">Track your completion separately for each course</p>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20, marginBottom: 30 }}>
-        
-        {/* Overall Completion */}
+      {/* Course 1, Course 2, Course 3, and Avg Quiz Score rings */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 20, marginBottom: 30 }}>
+        {/* Course 1 Completion */}
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-          style={{ background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px', display: 'flex', alignItems: 'center', gap: 24 }}>
-          <div style={{ position: 'relative' }}>
-            <ProgressRing pct={percentage} color="var(--ac-cyan)" size={100} />
+          onClick={() => setSelectedCourseId('uk-accounting')}
+          style={{ background: selectedCourseId === 'uk-accounting' ? 'var(--bg-elevated)' : 'var(--card-bg)', border: selectedCourseId === 'uk-accounting' ? '1.5px solid var(--ac-cyan)' : '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px', display: 'flex', alignItems: 'center', gap: 20, cursor: 'pointer', transition: 'border-color 0.2s' }}>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <ProgressRing pct={c1.percentage} color="var(--ac-cyan)" size={96} />
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span style={{ fontWeight: 800, color: 'var(--ac-cyan)' }} className="text-xl">{percentage}%</span>
+              <span style={{ fontWeight: 800, color: 'var(--ac-cyan)' }} className="text-lg">{c1.percentage}%</span>
             </div>
           </div>
           <div>
-            <p style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', letterSpacing: '0.1em', marginBottom: 4 }} className="text-tiny">OVERALL COMPLETION</p>
-            <h2 style={{ fontWeight: 800, margin: '0 0 6px' }} className="text-3xl">{completedCount} <span style={{ fontWeight: 500, color: 'var(--text-tertiary)' }} className="text-base">/ {totalCount}</span></h2>
-            <p style={{ color: 'var(--text-secondary)', margin: 0 }} className="text-small">modules completed</p>
+            <p style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', letterSpacing: '0.1em', marginBottom: 4 }} className="text-tiny">COURSE 1 · UK ACCOUNTING</p>
+            <h2 style={{ fontWeight: 800, margin: '0 0 6px' }} className="text-3xl">{c1.completedCount} <span style={{ fontWeight: 500, color: 'var(--text-tertiary)' }} className="text-base">/ 87</span></h2>
+            <p style={{ color: 'var(--text-secondary)', margin: 0 }} className="text-small">
+              {c1.isCompleted ? 'Completed' : 'modules completed'}
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Course 2 Completion (Separate Locked Course) */}
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}
+          onClick={() => setSelectedCourseId('uk-virtual-cfo')}
+          style={{ background: selectedCourseId === 'uk-virtual-cfo' ? 'var(--bg-elevated)' : 'var(--card-bg)', border: selectedCourseId === 'uk-virtual-cfo' ? '1.5px solid #D97757' : '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px', display: 'flex', alignItems: 'center', gap: 20, opacity: c2.isUnlocked ? 1 : 0.85, cursor: 'pointer', transition: 'border-color 0.2s' }}>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <ProgressRing pct={c2.percentage} color="#D97757" size={96} />
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {c2.isUnlocked ? (
+                <span style={{ fontWeight: 800, color: '#D97757' }} className="text-lg">{c2.percentage}%</span>
+              ) : (
+                <Lock size={22} color="var(--text-tertiary)" />
+              )}
+            </div>
+          </div>
+          <div>
+            <p style={{ fontFamily: 'monospace', color: '#D97757', letterSpacing: '0.1em', marginBottom: 4 }} className="text-tiny">COURSE 2 · VIRTUAL CFO</p>
+            <h2 style={{ fontWeight: 800, margin: '0 0 6px' }} className="text-3xl">{c2.completedCount} <span style={{ fontWeight: 500, color: 'var(--text-tertiary)' }} className="text-base">/ 29</span></h2>
+            <p style={{ color: 'var(--text-secondary)', margin: 0 }} className="text-small">
+              {!c2.isUnlocked ? 'Locked until Course 1 (87/87) complete' : c2.isCompleted ? 'Completed' : 'modules completed'}
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Course 3 Completion (Separate Locked Course) */}
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
+          onClick={() => setSelectedCourseId('uk-tax-investigations')}
+          style={{ background: selectedCourseId === 'uk-tax-investigations' ? 'var(--bg-elevated)' : 'var(--card-bg)', border: selectedCourseId === 'uk-tax-investigations' ? '1.5px solid #2dd4bf' : '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px', display: 'flex', alignItems: 'center', gap: 20, opacity: c3.isUnlocked ? 1 : 0.85, cursor: 'pointer', transition: 'border-color 0.2s' }}>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <ProgressRing pct={c3.percentage} color="#2dd4bf" size={96} />
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {c3.isUnlocked ? (
+                <span style={{ fontWeight: 800, color: '#2dd4bf' }} className="text-lg">{c3.percentage}%</span>
+              ) : (
+                <Lock size={22} color="var(--text-tertiary)" />
+              )}
+            </div>
+          </div>
+          <div>
+            <p style={{ fontFamily: 'monospace', color: '#2dd4bf', letterSpacing: '0.1em', marginBottom: 4 }} className="text-tiny">COURSE 3 · TAX INVESTIGATIONS</p>
+            <h2 style={{ fontWeight: 800, margin: '0 0 6px' }} className="text-3xl">{c3.completedCount} <span style={{ fontWeight: 500, color: 'var(--text-tertiary)' }} className="text-base">/ 20</span></h2>
+            <p style={{ color: 'var(--text-secondary)', margin: 0 }} className="text-small">
+              {!c3.isUnlocked ? 'Locked until Course 2 (29/29) complete' : c3.isCompleted ? 'Completed' : 'modules completed'}
+            </p>
           </div>
         </motion.div>
 
         {/* Avg Quiz Score */}
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-          style={{ background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px', display: 'flex', alignItems: 'center', gap: 24 }}>
-          <div style={{ position: 'relative' }}>
-            <ProgressRing pct={avgScore} color="var(--ac-mint)" size={100} />
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}
+          style={{ background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px', display: 'flex', alignItems: 'center', gap: 20 }}>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <ProgressRing pct={avgScore} color="var(--ac-mint)" size={96} />
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span style={{ fontWeight: 800, color: 'var(--ac-mint)' }} className="text-xl">{Math.round(avgScore)}%</span>
+              <span style={{ fontWeight: 800, color: 'var(--ac-mint)' }} className="text-lg">{Math.round(avgScore)}%</span>
             </div>
           </div>
           <div>
@@ -163,11 +169,9 @@ export default function ProgressPage() {
             <p style={{ color: 'var(--text-secondary)', margin: 0 }} className="text-small">across all taken quizzes</p>
           </div>
         </motion.div>
-
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: 20 }}>
-        
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20 }}>
         {/* Weak Topics / Focus Areas */}
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
           style={{ background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', borderRadius: 16, padding: '24px' }}>
@@ -175,7 +179,7 @@ export default function ProgressPage() {
             <Target size={18} color="var(--ac-rose)" />
             <h2 style={{ fontWeight: 700, margin: 0 }} className="text-base">Focus Areas</h2>
           </div>
-          
+
           {progress?.weakTopics && progress.weakTopics.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {progress.weakTopics.map((topic, i) => (
@@ -203,7 +207,7 @@ export default function ProgressPage() {
 
           {progress?.quizResults && progress.quizResults.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {progress.quizResults.slice(0, 5).map(quiz => {
+              {progress.quizResults.slice(0, 8).map(quiz => {
                 const isPass = quiz.passed
                 const color = isPass ? 'var(--ac-mint)' : 'var(--ac-rose)'
                 return (
@@ -211,8 +215,8 @@ export default function ProgressPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <div style={{ width: 8, height: 8, borderRadius: '50%', background: color, boxShadow: `0 0 8px ${color}` }} />
                       <div>
-                        <p style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', marginBottom: 2 }} className="text-tiny">{quiz.module_id.toUpperCase()}</p>
-                        <p style={{ fontWeight: 600, margin: 0 }} className="text-small">{MODULE_TITLES[quiz.module_id] ?? 'Module Quiz'}</p>
+                        <p style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', marginBottom: 2 }} className="text-tiny">{getModuleCode(quiz.module_id)}</p>
+                        <p style={{ fontWeight: 600, margin: 0 }} className="text-small">{ALL_MODULE_TITLES[quiz.module_id] ?? 'Module Quiz'}</p>
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
@@ -226,11 +230,10 @@ export default function ProgressPage() {
           ) : (
             <div style={{ padding: '30px 0', textAlign: 'center', color: 'var(--text-tertiary)' }}>
               <Brain size={30} style={{ margin: '0 auto 10px', opacity: 0.3 }} />
-              <p style={{ margin: 0 }} className="text-small">You haven't taken any quizzes yet.</p>
+              <p style={{ margin: 0 }} className="text-small">You haven&apos;t taken any quizzes yet.</p>
             </div>
           )}
         </motion.div>
-
       </div>
     </div>
   )

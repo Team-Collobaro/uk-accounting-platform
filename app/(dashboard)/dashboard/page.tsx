@@ -7,85 +7,31 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { createClientComponentClient } from '@/lib/supabase'
 import BlurText from '@/components/reactbits/BlurText'
 import CountUp from '@/components/reactbits/CountUp'
+import { useSelectedCourse } from '@/components/SelectedCourseContext'
+import {
+  COURSES,
+  COURSE_BY_ID,
+  ALL_MODULE_TITLES,
+  getCourseProgress,
+  getModuleCode,
+  getPrerequisiteCourseChain,
+  canOpenModuleFromCompletedSet,
+  type CourseId,
+  type CoursePartDefinition,
+} from '@/lib/courses'
 import {
   BookOpen, Award, TrendingUp, Clock,
   CheckCircle2, Circle, Lock, ChevronRight,
-  AlertCircle, Brain, Sparkles, Zap, ChevronDown, ChevronUp,
+  AlertCircle, ChevronDown, ChevronUp,
   Flame, Target, Play, ArrowRight, Star, Trophy, Rocket,
-  BookMarked, Coffee, Lightbulb,
+  BookMarked, Coffee, Lightbulb, Sparkles, Shield,
 } from 'lucide-react'
-
-function mods(from: number, to: number) {
-  return Array.from({ length: to - from + 1 }, (_, i) => `m${String(i + from).padStart(2, '0')}`)
-}
-
-const PARTS = [
-  { number: 1,  title: 'Foundations',             modules: mods(1,  7),  color: '#4ECDC4' },
-  { number: 2,  title: 'Cloud Software Platforms', modules: mods(8,  12), color: '#9B6FD0' },
-  { number: 3,  title: 'VAT',                      modules: mods(13, 20), color: '#E8B84B' },
-  { number: 4,  title: 'Payroll PAYE & CIS',        modules: mods(21, 26), color: '#52D98B' },
-  { number: 5,  title: 'Year-End Accounts',         modules: mods(27, 34), color: '#E87B6F' },
-  { number: 6,  title: 'Corporation Tax',           modules: mods(35, 40), color: '#6FA8E8' },
-  { number: 7,  title: 'Self Assessment',           modules: mods(41, 48), color: '#E87BB8' },
-  { number: 8,  title: 'Incorporation',             modules: mods(49, 57), color: '#4ECDC4' },
-  { number: 9,  title: 'Cessation',                 modules: mods(58, 66), color: '#52D98B' },
-  { number: 10, title: 'Structure Changes',         modules: mods(67, 74), color: '#E8B84B' },
-  { number: 11, title: 'Specialist Tax',            modules: mods(75, 82), color: '#9B6FD0' },
-  { number: 12, title: 'Practice & Ethics',         modules: mods(83, 87), color: '#4ECDC4' },
-]
-
-const MODULE_TITLES: Record<string, string> = {
-  m01: 'UK Compliance Landscape',       m02: 'UK Business Structures',
-  m03: 'Double-Entry Bookkeeping',      m04: 'Chart of Accounts',
-  m05: 'Bookkeeping Cycle',             m06: 'Source Documents',
-  m07: 'Cash vs Accruals Basis',        m08: 'Dext',
-  m09: 'Xero',                          m10: 'QuickBooks Online',
-  m11: 'Sage Business Cloud',           m12: 'FreeAgent',
-  m13: 'VAT Fundamentals',              m14: 'VAT Schemes',
-  m15: 'VAT on Goods',                  m16: 'VAT on Services',
-  m17: 'VAT on Land & Property',        m18: 'Partial Exemption',
-  m19: 'VAT Errors & Penalties',        m20: 'Making Tax Digital (VAT)',
-  m21: 'PAYE Fundamentals',             m22: 'Statutory Payments',
-  m23: 'Auto-Enrolment Pensions',       m24: 'Benefits in Kind & P11D',
-  m25: 'Year-End Payroll',              m26: 'CIS',
-  m27: 'Year-End Process',              m28: 'Adjusting Journals',
-  m29: 'FRS 105 Micro-Entity',          m30: 'FRS 102 Section 1A',
-  m31: 'FRS 102 Full',                  m32: 'Disclosure Reasoning',
-  m33: 'iXBRL Tagging',                 m34: 'Companies House Filing',
-  m35: 'Corporation Tax Fundamentals',  m36: 'Adjusting to Taxable Profit',
-  m37: 'Capital Allowances',            m38: 'R&D Tax Relief',
-  m39: 'Loss & Group Relief',           m40: 'CT600 Walkthrough',
-  m41: 'SA100 Main Return',             m42: 'SA103 Self-Employment',
-  m43: 'SA105 Property Income',         m44: 'SA108 Capital Gains',
-  m45: 'SA104 Partnership Income',      m46: 'SA109 Residence & Domicile',
-  m47: 'Tax Calculation & PoA',         m48: 'SA Reliefs',
-  m49: 'Choosing a Structure',          m50: 'Sole Trader Setup',
-  m51: 'Partnership Setup',             m52: 'Ltd Company Setup',
-  m53: 'LLP Setup',                     m54: 'Charity Registration',
-  m55: 'Sole Trader → Ltd',             m56: 'Partnership → LLP / Ltd',
-  m57: 'First-Year Filings',            m58: 'Sole Trader Cessation',
-  m59: 'Partnership Cessation',         m60: 'Ltd Strike-Off (DS01)',
-  m61: "Members' Voluntary Liquidation",m62: "Creditors' Voluntary Liquidation",
-  m63: 'Compulsory Liquidation',        m64: 'Administration & CVA',
-  m65: 'Final Accounts on Cessation',   m66: 'Capital Distributions & BADR',
-  m67: 'Ltd → Sole Trader',             m68: 'Sole Trader → Partnership',
-  m69: 'Partnership → Ltd',             m70: 'Group Restructuring',
-  m71: 'Ltd → Charity / CIO',           m72: 'Asset Sale vs Share Sale',
-  m73: 'Demergers',                     m74: 'Reconstructions',
-  m75: 'IR35 / Off-Payroll',            m76: 'Inheritance Tax',
-  m77: 'Stamp Duty Land Tax',           m78: 'CGT Reliefs',
-  m79: 'Trusts',                        m80: 'Non-Domiciled Status',
-  m81: 'HMRC Enquiries',                m82: 'Penalty Regimes',
-  m83: 'AML & MLR 2017',                m84: 'Professional Ethics',
-  m85: 'Engagement Letters',            m86: 'GDPR for Accountants',
-  m87: 'Professional Indemnity Insurance',
-}
 
 const MOTIVATIONAL = [
   { icon: Coffee,    text: 'One module a day keeps the confusion away.' },
   { icon: Lightbulb, text: 'Alex is ready to guide you through any topic.' },
-  { icon: Rocket,   text: 'The UK\'s best accounting minds started exactly here.' },
-  { icon: Star,     text: 'Consistency beats intensity — keep your streak going.' },
+  { icon: Rocket,    text: 'The UK\'s best accounting minds started exactly here.' },
+  { icon: Star,      text: 'Consistency beats intensity — keep your streak going.' },
 ]
 
 interface ProgressData {
@@ -93,7 +39,7 @@ interface ProgressData {
   overallPercentage: number
   avgQuizScore: number
   nextRecommendedModule: string
-  certificates: Array<{ id: string; verification_code: string; final_score: number; completion_date: string }>
+  certificates: Array<{ id: string; course_title?: string; verification_code: string; final_score: number; completion_date: string }>
 }
 
 // ─── Celebration particle burst ──────────────────────────────────────────────
@@ -168,7 +114,6 @@ function StatCard({ icon: Icon, label, value, countTo, color, delay, suffix }: {
       }}
       whileTap={{ scale: 0.98 }}
     >
-
       <div style={{ width: 44, height: 44, borderRadius: 13, background: `${color}18`, border: `1px solid ${color}35`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         <Icon size={19} color={color} />
       </div>
@@ -200,11 +145,12 @@ function QuickModuleCard({ moduleId, status, color, isNext, onClick }: {
         cursor: status !== 'locked' ? 'pointer' : 'default',
         background: isDone ? `${color}12` : isNext ? 'var(--bg-hover)' : isAvail ? 'var(--bg-elevated)' : 'var(--bg-surface)',
         border: isDone ? `1px solid ${color}35` : isNext ? '1px solid var(--border-medium)' : isAvail ? '1px solid var(--border-subtle)' : '1px solid var(--border-subtle)',
-        opacity: status === 'locked' ? 0.35 : 1,
+        opacity: status === 'locked' ? 0.62 : 1,
         transition: 'all 0.15s',
         display: 'flex', alignItems: 'center', gap: 10,
         position: 'relative', overflow: 'hidden',
       }}
+      title={status === 'locked' ? 'Complete the previous module to unlock' : (ALL_MODULE_TITLES[moduleId] ?? getModuleCode(moduleId))}
     >
       {isNext && <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(78,205,196,0.06) 0%, transparent 60%)', pointerEvents: 'none' }} />}
       <div style={{ flexShrink: 0, position: 'relative', zIndex: 1 }}>
@@ -226,9 +172,21 @@ function QuickModuleCard({ moduleId, status, color, isNext, onClick }: {
         }
       </div>
       <div style={{ minWidth: 0, flex: 1, position: 'relative', zIndex: 1 }}>
-        <p style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', letterSpacing: '0.08em', marginBottom: 2 }} className="text-[9px]">{moduleId.toUpperCase()}</p>
-        <p style={{ fontWeight: isNext ? 600 : 500, color: isDone ? color : isNext ? 'var(--ac-cyan)' : isAvail ? 'var(--text-secondary)' : 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} className="text-xs">
-          {MODULE_TITLES[moduleId] ?? moduleId.toUpperCase()}
+        <p style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', letterSpacing: '0.08em', marginBottom: 2 }} className="text-[9px]">{getModuleCode(moduleId)}</p>
+        <p
+          aria-hidden={status === 'locked'}
+          style={{
+            fontWeight: isNext ? 600 : 500,
+            color: isDone ? color : isNext ? 'var(--ac-cyan)' : isAvail ? 'var(--text-secondary)' : 'var(--text-tertiary)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            transition: 'filter 0.25s ease',
+            ...(status === 'locked' ? { filter: 'blur(4.5px)', userSelect: 'none' } : {}),
+          }}
+          className="text-xs"
+        >
+          {ALL_MODULE_TITLES[moduleId] ?? getModuleCode(moduleId)}
         </p>
       </div>
       {(isAvail || isNext) && <ChevronRight size={12} color={isNext ? 'var(--ac-cyan)' : 'var(--text-tertiary)'} style={{ flexShrink: 0, position: 'relative', zIndex: 1 }} />}
@@ -289,28 +247,6 @@ function DashboardSkeleton() {
             </motion.div>
           ))}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {Array.from({ length: 7 }, (_, i) => (
-            <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 + i * 0.04 }}
-              style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: 16, padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 14 }}>
-              <Shimmer w={34} h={34} r={10} delay={i * 0.04} />
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <Shimmer w={60} h={9} r={4} delay={i * 0.04 + 0.05} />
-                <Shimmer w={i % 2 === 0 ? 160 : 200} h={14} r={6} delay={i * 0.04 + 0.1} />
-              </div>
-              <Shimmer w={72} h={3} r={3} delay={i * 0.04 + 0.08} />
-              <Shimmer w={15} h={15} r={4} delay={i * 0.04 + 0.12} />
-            </motion.div>
-          ))}
-        </div>
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6 }}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 32 }}>
-          {[0, 0.2, 0.4].map((d, i) => (
-            <motion.div key={i} animate={{ scale: [1, 1.5, 1], opacity: [0.3, 0.8, 0.3] }}
-              transition={{ duration: 1.2, repeat: Infinity, delay: d }}
-              style={{ width: 6, height: 6, borderRadius: '50%', background: i === 0 ? 'var(--ac-cyan)' : i === 1 ? 'var(--ac-violet)' : 'var(--ac-mint)' }} />
-          ))}
-        </motion.div>
       </div>
     </div>
   )
@@ -361,7 +297,8 @@ export default function DashboardPage() {
   const [studentName, setStudentName] = useState('Student')
   const [progress, setProgress] = useState<ProgressData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [expandedParts, setExpandedParts] = useState<Set<number>>(new Set([1]))
+  const { selectedCourseId, setSelectedCourseId } = useSelectedCourse()
+  const [expandedParts, setExpandedParts] = useState<Set<string>>(new Set(['uk-accounting:1']))
   const [dailyGoal] = useState(3)
   const [todayDone] = useState(0)
   const [motivIdx] = useState(() => Math.floor(Math.random() * MOTIVATIONAL.length))
@@ -383,7 +320,6 @@ export default function DashboardPage() {
         const data = await progressRes.json() as ProgressData
         const newCount = data.completedModules.length
 
-        // Check for milestones
         if (prevCompletedRef.current > 0 && newCount > prevCompletedRef.current) {
           setCelebration(true)
           setTimeout(() => setCelebration(false), 2000)
@@ -391,64 +327,113 @@ export default function DashboardPage() {
           if (newCount === 1) setMilestone({ message: 'First module complete!', icon: Rocket, color: '#4ECDC4' })
           else if (newCount === 5) setMilestone({ message: '5 modules done — keep it up!', icon: Star, color: '#E8B84B' })
           else if (newCount === 10) setMilestone({ message: '10 modules! You\'re on a roll.', icon: Flame, color: '#E87B6F' })
-          else if (newCount === 25) setMilestone({ message: '25 modules — nearly a third done!', icon: Trophy, color: '#9B6FD0' })
-          else if (newCount === 50) setMilestone({ message: 'Halfway there — 50 modules!', icon: Award, color: '#52D98B' })
-          else if (newCount === 87) setMilestone({ message: 'All 87 modules complete!', icon: Trophy, color: '#E8B84B' })
+          else if (newCount === 25) setMilestone({ message: '25 modules — great momentum!', icon: Trophy, color: '#9B6FD0' })
+          else if (newCount === 50) setMilestone({ message: '50 modules completed!', icon: Award, color: '#52D98B' })
+          else if (newCount === 87) setMilestone({ message: 'Course 1 complete! Virtual CFO course is now unlocked!', icon: Trophy, color: '#E8B84B' })
+          else if (newCount === 116) setMilestone({ message: 'Course 2 complete! Tax Investigations & Disputes is now unlocked!', icon: Trophy, color: '#2dd4bf' })
+          else if (newCount === 136) setMilestone({ message: 'All 3 courses complete! Congratulations!', icon: Trophy, color: '#2dd4bf' })
         }
         prevCompletedRef.current = newCount
 
         setProgress(data)
-        if (data.nextRecommendedModule) {
-          const part = PARTS.find(p => p.modules.includes(data.nextRecommendedModule))
-          if (part) setExpandedParts(new Set([part.number]))
-        }
       }
       setLoading(false)
     }
     void load()
   }, [router, supabase])
 
-  function isPartUnlocked(partNumber: number): boolean {
-    if (!progress) return partNumber === 1
-    if (partNumber === 1) return true
-    const prevPart = PARTS.find(p => p.number === partNumber - 1)
+  // Keep expanded curriculum accordion synced whenever the selected course changes (sidebar or cards)
+  useEffect(() => {
+    const course = COURSE_BY_ID[selectedCourseId]
+    const done = new Set(progress?.completedModules ?? [])
+    const prog = getCourseProgress(selectedCourseId, done)
+    const activePart = course.parts.find(p => p.modules.includes(prog.nextRecommendedModule)) ?? course.parts[0]
+    if (activePart) {
+      setExpandedParts(new Set([activePart.key]))
+    }
+  }, [selectedCourseId, progress])
+
+  const completedSet = new Set(progress?.completedModules ?? [])
+  const course1Progress = getCourseProgress('uk-accounting', completedSet)
+  const course2Progress = getCourseProgress('uk-virtual-cfo', completedSet)
+  const course3Progress = getCourseProgress('uk-tax-investigations', completedSet)
+  const progressByCourse: Record<CourseId, ReturnType<typeof getCourseProgress>> = {
+    'uk-accounting': course1Progress,
+    'uk-virtual-cfo': course2Progress,
+    'uk-tax-investigations': course3Progress,
+  }
+  const selectedCourse = COURSE_BY_ID[selectedCourseId]
+  const selectedCourseProgress = progressByCourse[selectedCourseId]
+  const selectedPrereqChain = getPrerequisiteCourseChain(selectedCourseId)
+  const selectedBlockingPrereq = selectedPrereqChain.find((c) => !progressByCourse[c.id].isCompleted) ?? null
+  const selectedAccentColor =
+    selectedCourseId === 'uk-tax-investigations'
+      ? '#2dd4bf'
+      : selectedCourseId === 'uk-virtual-cfo'
+      ? '#D97757'
+      : 'var(--ac-cyan)'
+
+  function isPartUnlocked(part: CoursePartDefinition): boolean {
+    if (!selectedCourseProgress.isUnlocked) return false
+    if (part.number === 1) return true
+    const prevPart = selectedCourse.parts.find(p => p.number === part.number - 1)
     if (!prevPart) return false
-    return prevPart.modules.every(m => progress.completedModules.includes(m))
+    return prevPart.modules.every(m => completedSet.has(m))
   }
 
   function getModuleStatus(moduleId: string): 'completed' | 'available' | 'locked' {
-    if (!progress) return moduleId === 'm01' ? 'available' : 'locked'
-    if (progress.completedModules.includes(moduleId)) return 'completed'
-    const ownerPart = PARTS.find(p => p.modules.includes(moduleId))
-    if (ownerPart && !isPartUnlocked(ownerPart.number)) return 'locked'
-    const allModules = PARTS.flatMap(p => p.modules)
-    const pos = allModules.indexOf(moduleId)
-    if (pos === 0) return 'available'
-    const prevId = allModules[pos - 1]
-    return progress.completedModules.includes(prevId) ? 'available' : 'locked'
+    if (completedSet.has(moduleId)) return 'completed'
+    return canOpenModuleFromCompletedSet(moduleId, completedSet) ? 'available' : 'locked'
   }
 
-  const togglePart = (n: number) => setExpandedParts(prev => {
+  const togglePart = (key: string) => setExpandedParts(prev => {
     const next = new Set(prev)
-    next.has(n) ? next.delete(n) : next.add(n)
+    next.has(key) ? next.delete(key) : next.add(key)
     return next
   })
 
   if (loading) return <DashboardSkeleton />
 
-  const completed  = progress?.completedModules.length ?? 0
-  const pct        = progress?.overallPercentage ?? 0
+  const completedTotal = progress?.completedModules.length ?? 0
   const nextModule = progress?.nextRecommendedModule ?? 'm01'
-  const nextTitle  = MODULE_TITLES[nextModule] ?? nextModule.toUpperCase()
-  const nextPart   = PARTS.find(p => p.modules.includes(nextModule))
-  const streak     = Math.max(1, Math.floor(completed / 3) + (completed > 0 ? 1 : 0))
+  const selectedNextModule = selectedCourseProgress.nextRecommendedModule
+  const selectedNextTitle = ALL_MODULE_TITLES[selectedNextModule] ?? getModuleCode(selectedNextModule)
+  const selectedNextPart = selectedCourse.parts.find(p => p.modules.includes(selectedNextModule)) ?? selectedCourse.parts[0]
+  const directPrereqCourse = selectedCourse.prerequisiteCourseId ? COURSE_BY_ID[selectedCourse.prerequisiteCourseId] : null
+  const blockingPrereqProgress = selectedBlockingPrereq ? progressByCourse[selectedBlockingPrereq.id] : null
+  const streak     = Math.max(1, Math.floor(completedTotal / 3) + (completedTotal > 0 ? 1 : 0))
   const goalPct    = Math.min(100, Math.round((todayDone / dailyGoal) * 100))
-  const MotivIcon  = MOTIVATIONAL[motivIdx].icon
+  const selectedEstHours = Math.round(
+    selectedCourseProgress.completedCount * (selectedCourse.hours / selectedCourse.moduleIds.length)
+  )
+  const _MotivIcon = MOTIVATIONAL[motivIdx].icon
+  void _MotivIcon
 
-  // Nearby modules (next 3 available/incomplete after nextModule)
-  const allModules  = PARTS.flatMap(p => p.modules)
-  const nextIdx     = allModules.indexOf(nextModule)
-  const nearbyMods  = allModules.slice(Math.max(0, nextIdx - 1), nextIdx + 4).filter(m => m !== nextModule).slice(0, 3)
+  const selectedStatLabel =
+    selectedCourseId === 'uk-tax-investigations'
+      ? 'Tax Inv. done'
+      : selectedCourseId === 'uk-virtual-cfo'
+      ? 'VCFO done'
+      : 'Course 1 done'
+
+  const selectedAccentVar =
+    selectedCourseId === 'uk-tax-investigations'
+      ? 'var(--accent-tax)'
+      : selectedCourseId === 'uk-virtual-cfo'
+      ? 'var(--accent-cfo)'
+      : 'var(--accent)'
+
+  const heroSubtitle = !selectedCourseProgress.isUnlocked && directPrereqCourse && selectedBlockingPrereq && blockingPrereqProgress
+    ? `${selectedCourse.title} (${selectedCourse.moduleIds.length} modules · ~${selectedCourse.hours}h) unlocks automatically after completing Course ${directPrereqCourse.order}. Currently ${blockingPrereqProgress.completedCount} of ${selectedBlockingPrereq.moduleIds.length} modules complete in Course ${selectedBlockingPrereq.order}.`
+    : selectedCourseProgress.isCompleted
+    ? `Outstanding work — you have completed all ${selectedCourseProgress.totalCount} modules of Course ${selectedCourse.order} (${selectedCourse.shortTitle}).`
+    : `${selectedCourseProgress.completedCount} of ${selectedCourseProgress.totalCount} modules complete (${selectedCourseProgress.percentage}%) in ${selectedCourse.shortTitle}.${
+        selectedCourseId === 'uk-accounting'
+          ? ' Complete Course 1 to unlock Virtual CFO, then Tax Investigations.'
+          : selectedCourseId === 'uk-virtual-cfo'
+          ? ' Complete Course 2 to unlock Tax Investigations & Disputes.'
+          : ''
+      }`
 
   return (
     <div className="student-dashboard-page">
@@ -462,45 +447,120 @@ export default function DashboardPage() {
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}
         className="student-dashboard-hero">
         <div style={{ maxWidth: 1400, margin: '0 auto' }}>
-          {/* greeting row */}
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, marginBottom: 20 }}>
             <div>
-              <div className="student-dashboard-kicker">
-                Student learning portal
+              <div className="student-dashboard-kicker" style={{ color: selectedAccentVar }}>
+                Course {selectedCourse.order} &middot; {selectedCourse.shortTitle}
               </div>
               <div className="student-dashboard-title">
                 <BlurText text={`Welcome back, ${studentName.split(' ')[0]}!`} className="aurora-text" delay={70} direction="top" stepDuration={0.15} />
               </div>
-              <p className="student-dashboard-subtitle">Ready to continue your studies? {completed} of 87 modules complete &mdash; {pct}% through the qualification.</p>
+              <p className="student-dashboard-subtitle">{heroSubtitle}</p>
             </div>
           </div>
 
-          {/* Continue Learning CTA */}
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}
-            className="student-continue-card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-              <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
-                className="student-continue-icon">
-                <Play size={20} color="var(--accent)" style={{ marginLeft: 2 }} />
-              </motion.div>
-              <div>
-                <p style={{ fontFamily: '"Montserrat", sans-serif', color: 'var(--accent)', letterSpacing: '0.15em', marginBottom: 4, opacity: 0.9, fontSize: 10, textTransform: 'uppercase', fontWeight: 700 }}>
-                  Continue Learning &middot; {nextPart ? `Part ${nextPart.number}` : ''}
-                </p>
-                <h2 className="student-continue-title">{nextTitle}</h2>
-                <p className="student-continue-meta">{nextModule.toUpperCase()} &middot; Alex is ready to guide you</p>
-              </div>
-            </div>
+          {/* Selected Course Hero Card (Unlocked Continue CTA OR Locked Course Preview) */}
+          <motion.div
+            key={selectedCourseId}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22 }}
+            className="student-continue-card"
+            style={
+              selectedCourseId !== 'uk-accounting'
+                ? { borderColor: selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.35)' : 'rgba(217,119,87,0.35)' }
+                : undefined
+            }
+          >
+            {selectedCourseProgress.isUnlocked ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
+                    className="student-continue-icon">
+                    <Play size={20} color={selectedAccentVar} style={{ marginLeft: 2 }} />
+                  </motion.div>
+                  <div>
+                    <p style={{ fontFamily: '"Montserrat", sans-serif', color: selectedAccentVar, letterSpacing: '0.15em', marginBottom: 4, opacity: 0.9, fontSize: 10, textTransform: 'uppercase', fontWeight: 700 }}>
+                      {selectedCourseProgress.completedCount === 0 ? 'Start' : 'Continue'} {selectedCourse.shortTitle} &middot; {selectedNextPart ? selectedNextPart.badge : ''}
+                    </p>
+                    <h2 className="student-continue-title">{selectedNextTitle}</h2>
+                    <p className="student-continue-meta">{getModuleCode(selectedNextModule)} &middot; Alex is ready to guide you</p>
+                  </div>
+                </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <Link href={`/course/${nextModule}`} style={{ textDecoration: 'none' }}>
-                <motion.button
-                  whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
-                  className="student-primary-button">
-                  Start Now <ArrowRight size={15} />
-                </motion.button>
-              </Link>
-            </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <Link href={`/course/${selectedNextModule}`} style={{ textDecoration: 'none' }}>
+                    <motion.button
+                      whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
+                      className="student-primary-button"
+                      style={
+                        selectedCourseId === 'uk-tax-investigations'
+                          ? { background: 'linear-gradient(135deg, #14b8a6, #0f766e)', color: '#fff' }
+                          : selectedCourseId === 'uk-virtual-cfo'
+                          ? { background: 'linear-gradient(135deg, #d97757, #9a3412)', color: '#fff' }
+                          : undefined
+                      }
+                    >
+                      {selectedCourseProgress.completedCount === 0 ? 'Start Course' : 'Start Now'} <ArrowRight size={15} />
+                    </motion.button>
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <div
+                    className="student-continue-icon"
+                    style={{
+                      background: selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.14)' : 'rgba(217,119,87,0.14)',
+                      borderColor: selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.32)' : 'rgba(217,119,87,0.32)',
+                    }}
+                  >
+                    <Lock size={20} color={selectedAccentVar} />
+                  </div>
+                  <div>
+                    <p style={{ fontFamily: '"Montserrat", sans-serif', color: selectedAccentVar, letterSpacing: '0.15em', marginBottom: 4, opacity: 0.95, fontSize: 10, textTransform: 'uppercase', fontWeight: 700 }}>
+                      Course {selectedCourse.order} &middot; Locked until Course {directPrereqCourse?.order ?? 1} complete
+                    </p>
+                    <h2 className="student-continue-title">{selectedCourse.shortTitle}</h2>
+                    <p className="student-continue-meta">
+                      {selectedCourse.moduleIds.length} modules &middot; {selectedCourse.mcqLabel} MCQs &middot; ~{selectedCourse.hours}h
+                      {selectedBlockingPrereq && blockingPrereqProgress
+                        ? ` · Next required: Course ${selectedBlockingPrereq.order} (${getModuleCode(blockingPrereqProgress.nextRecommendedModule)})`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  {selectedBlockingPrereq && blockingPrereqProgress && (
+                    <Link href={`/course/${blockingPrereqProgress.nextRecommendedModule}`} style={{ textDecoration: 'none' }}>
+                      <motion.button
+                        whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
+                        className="student-primary-button">
+                        Continue Course {selectedBlockingPrereq.order} ({getModuleCode(blockingPrereqProgress.nextRecommendedModule)}) <ArrowRight size={15} />
+                      </motion.button>
+                    </Link>
+                  )}
+                  <Link
+                    href="/courses"
+                    style={{
+                      padding: '10px 16px',
+                      borderRadius: 11,
+                      border: '1px solid var(--border-medium)',
+                      background: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                      fontFamily: '"Montserrat", sans-serif',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      textDecoration: 'none',
+                    }}
+                  >
+                    Course Details
+                  </Link>
+                </div>
+              </>
+            )}
           </motion.div>
         </div>
       </motion.div>
@@ -509,10 +569,19 @@ export default function DashboardPage() {
 
         {/* ── Stats + Daily Goal row ── */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12, marginBottom: 22 }}>
-          <StatCard icon={BookOpen}   label="Modules done"  value={`${completed}`}    countTo={completed}                       color="#4ECDC4" delay={0.05} />
-          <StatCard icon={TrendingUp} label="Avg quiz score" value={`${progress?.avgQuizScore ?? 0}%`} countTo={progress?.avgQuizScore ?? 0} color="#52D98B" delay={0.1}  suffix="%" />
-          <StatCard icon={Clock}      label="Est. hours"     value=""                  countTo={Math.round(completed * 1.72)}    color="#E8B84B" delay={0.15} suffix="h" />
-          <StatCard icon={Award}      label="Certificates"   value=""                  countTo={progress?.certificates.length ?? 0} color="#9B6FD0" delay={0.2} />
+          <StatCard
+            key={`done-${selectedCourseId}`}
+            icon={BookOpen}
+            label={selectedStatLabel}
+            value={`${selectedCourseProgress.completedCount}`}
+            countTo={selectedCourseProgress.completedCount}
+            color={selectedCourseId === 'uk-tax-investigations' ? '#2dd4bf' : selectedCourseId === 'uk-virtual-cfo' ? '#D97757' : '#4ECDC4'}
+            delay={0.05}
+            suffix={`/${selectedCourseProgress.totalCount}`}
+          />
+          <StatCard icon={TrendingUp} label="Avg quiz score" value={`${progress?.avgQuizScore ?? 0}%`}   countTo={progress?.avgQuizScore ?? 0}       color="#52D98B" delay={0.1}  suffix="%" />
+          <StatCard key={`hrs-${selectedCourseId}`} icon={Clock} label="Course hours" value="" countTo={selectedEstHours} color="#E8B84B" delay={0.15} suffix="h" />
+          <StatCard icon={Award}      label="Certificates"   value=""                                    countTo={progress?.certificates.length ?? 0}  color="#9B6FD0" delay={0.2} />
 
           {/* Streak */}
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}
@@ -549,88 +618,202 @@ export default function DashboardPage() {
           </motion.div>
         </div>
 
-        {/* ── Overall progress + AI tutor badge ── */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12, marginBottom: 22, alignItems: 'stretch' }}>
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
-            style={{ background: 'var(--card-bg)', border: '1px solid var(--border-subtle)', borderRadius: 18, padding: '20px 24px', display: 'flex', alignItems: 'center', gap: 22 }}>
-            <div style={{ position: 'relative', flexShrink: 0 }}>
-              <ProgressRing pct={pct} color="var(--ac-cyan)" size={80} />
-              <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <span style={{ fontWeight: 800, color: 'var(--ac-cyan)' }} className="text-[15px]">{pct}%</span>
-              </div>
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <h2 style={{ fontWeight: 600, color: 'var(--text-secondary)', margin: 0 }} className="text-sm">Overall course progress</h2>
-                <span style={{ color: 'var(--text-tertiary)', fontFamily: 'monospace' }} className="text-xs">{completed}/87 modules</span>
-              </div>
-              <div style={{ height: 5, borderRadius: 5, background: 'var(--bg-elevated)', overflow: 'hidden' }}>
-                <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 1.3, ease: 'easeOut', delay: 0.4 }}
-                  style={{ height: '100%', borderRadius: 5, background: 'linear-gradient(90deg,var(--ac-cyan),var(--ac-violet))', boxShadow: '0 0 10px rgba(78,205,196,0.3)' }} />
-              </div>
-              <p style={{ color: 'var(--text-tertiary)', marginTop: 7 }} className="text-tiny">{87 - completed} modules remaining to complete the qualification</p>
-            </div>
-          </motion.div>
-
-
+        {/* ── Three-Course Pathway Progress Cards ── */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, marginBottom: 24 }}>
+          {COURSES.map((course, idx) => {
+            const prog = progressByCourse[course.id]
+            const isCfo = course.id === 'uk-virtual-cfo'
+            const isTax = course.id === 'uk-tax-investigations'
+            const isSelected = selectedCourseId === course.id
+            const ringColor = isTax ? '#2dd4bf' : isCfo ? '#D97757' : 'var(--ac-cyan)'
+            const rgb = isTax ? '45,212,191' : isCfo ? '217,119,87' : '79,179,196'
+            const prereqCourse = course.prerequisiteCourseId ? COURSE_BY_ID[course.prerequisiteCourseId] : null
+            return (
+              <motion.div
+                key={course.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3 + idx * 0.05 }}
+                onClick={() => {
+                  setSelectedCourseId(course.id)
+                  const activePart = course.parts.find(p => p.modules.includes(prog.nextRecommendedModule)) ?? course.parts[0]
+                  if (activePart) setExpandedParts(new Set([activePart.key]))
+                }}
+                style={{
+                  background: isSelected ? 'var(--bg-elevated)' : 'var(--card-bg)',
+                  border: isSelected ? `1.5px solid ${ringColor}` : '1px solid var(--border-subtle)',
+                  borderRadius: 18,
+                  padding: '20px 22px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 18,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                }}
+              >
+                <div style={{ position: 'relative', flexShrink: 0 }}>
+                  <ProgressRing pct={prog.percentage} color={ringColor} size={74} />
+                  <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {!prog.isUnlocked
+                      ? <Lock size={18} color="var(--text-tertiary)" />
+                      : <span style={{ fontWeight: 800, color: ringColor }} className="text-[14px]">{prog.percentage}%</span>}
+                  </div>
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                    <span style={{ fontFamily: 'monospace', fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: ringColor }}>
+                      Course {course.order}
+                    </span>
+                    {prog.isCompleted ? (
+                      <span style={{ fontSize: 9.5, fontWeight: 700, padding: '1px 7px', borderRadius: 999, background: 'rgba(61,214,140,0.14)', color: 'var(--ac-mint)' }}>
+                        COMPLETE
+                      </span>
+                    ) : !prog.isUnlocked ? (
+                      <span style={{ fontSize: 9.5, fontWeight: 700, padding: '1px 7px', borderRadius: 999, background: `rgba(${rgb},0.14)`, color: ringColor }}>
+                        LOCKED · AFTER C{prereqCourse?.order ?? 1}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 9.5, fontWeight: 700, padding: '1px 7px', borderRadius: 999, background: 'rgba(79,179,196,0.14)', color: 'var(--ac-cyan)' }}>
+                        {course.order > 1 ? 'UNLOCKED' : 'IN PROGRESS'}
+                      </span>
+                    )}
+                  </div>
+                  <h2 style={{ fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' }} className="text-sm">
+                    {course.shortTitle}
+                  </h2>
+                  <div style={{ height: 5, borderRadius: 5, background: 'var(--bg-surface)', overflow: 'hidden' }}>
+                    <motion.div initial={{ width: 0 }} animate={{ width: `${prog.percentage}%` }} transition={{ duration: 1.2, ease: 'easeOut', delay: 0.4 }}
+                      style={{
+                        height: '100%',
+                        borderRadius: 5,
+                        background: isTax
+                          ? 'linear-gradient(90deg, #2dd4bf, #0f766e)'
+                          : isCfo
+                          ? 'linear-gradient(90deg, #D97757, #E8B84B)'
+                          : 'linear-gradient(90deg,var(--ac-cyan),var(--ac-violet))',
+                      }} />
+                  </div>
+                  <p style={{ color: 'var(--text-tertiary)', marginTop: 7 }} className="text-tiny">
+                    {!prog.isUnlocked && prereqCourse
+                      ? `Unlocks after finishing all ${prereqCourse.moduleIds.length} Course ${prereqCourse.order} modules · ${course.moduleIds.length} modules (~${course.hours}h)`
+                      : `${prog.completedCount}/${prog.totalCount} modules complete · ~${course.hours}h`}
+                  </p>
+                </div>
+              </motion.div>
+            )
+          })}
         </div>
 
-        {/* ── Part accordion ── */}
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <BookMarked size={14} color="var(--ac-cyan)" style={{ opacity: 0.6 }} />
-            <h2 style={{ fontWeight: 600, color: 'var(--text-secondary)', margin: 0 }} className="text-small">Your Curriculum</h2>
+        {/* ── Curriculum Accordion for Selected Course ── */}
+        <div id="dashboard-curriculum" style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+            <BookMarked size={14} color={selectedAccentColor} style={{ opacity: 0.8 }} />
+            <h2 style={{ fontWeight: 600, color: 'var(--text-secondary)', margin: 0 }} className="text-small">
+              {selectedCourse.shortTitle} Curriculum
+            </h2>
+
+            {!selectedCourseProgress.isUnlocked && selectedBlockingPrereq && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 11,
+                  color: selectedAccentColor,
+                  background: selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.12)' : 'rgba(217,119,87,0.12)',
+                  border: `1px solid ${selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.32)' : 'rgba(217,119,87,0.3)'}`,
+                  padding: '2px 10px',
+                  borderRadius: 999,
+                }}
+              >
+                <Lock size={10} /> Locked — complete Course {selectedBlockingPrereq.order} ({progressByCourse[selectedBlockingPrereq.id].completedCount}/{selectedBlockingPrereq.moduleIds.length}) to unlock
+              </span>
+            )}
+
             <span style={{ fontFamily: 'monospace', color: 'var(--text-tertiary)', marginLeft: 'auto' }} className="text-micro">
-              {PARTS.filter(p => isPartUnlocked(p.number)).length}/12 parts unlocked
+              {selectedCourse.parts.filter(p => isPartUnlocked(p)).length}/{selectedCourse.parts.length} parts unlocked
             </span>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {PARTS.map((part, pi) => {
-              const doneInPart  = part.modules.filter(m => progress?.completedModules.includes(m)).length
+          <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden' }}>
+          <div
+            aria-hidden={!selectedCourseProgress.isUnlocked}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              ...(!selectedCourseProgress.isUnlocked
+                ? {
+                    filter: 'blur(7px)',
+                    userSelect: 'none',
+                    pointerEvents: 'none',
+                    opacity: 0.45,
+                    maxHeight: 360,
+                    overflow: 'hidden',
+                  }
+                : {}),
+            }}
+          >
+            {selectedCourse.parts.map((part, pi) => {
+              const doneInPart  = part.modules.filter(m => completedSet.has(m)).length
               const partPct     = Math.round(doneInPart / part.modules.length * 100)
-              const isExpanded  = expandedParts.has(part.number)
-              const partLocked  = !isPartUnlocked(part.number)
+              const isExpanded  = expandedParts.has(part.key)
+              const partLocked  = !isPartUnlocked(part)
               const hasNextMod  = part.modules.includes(nextModule)
               const partDone    = doneInPart === part.modules.length
 
               return (
-                <motion.div key={part.number}
-                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + pi * 0.03 }}
+                <motion.div key={part.key}
+                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + pi * 0.03 }}
                   style={{
                     background: hasNextMod ? 'var(--bg-elevated)' : partDone ? `${part.color}08` : 'var(--card-bg)',
                     border: `1px solid ${partLocked ? 'var(--border-subtle)' : hasNextMod ? 'var(--border-medium)' : partDone ? `${part.color}25` : `${part.color}20`}`,
                     borderRadius: 16, overflow: 'hidden',
-                    opacity: partLocked ? 0.5 : 1,
+                    opacity: partLocked ? 0.72 : 1,
                     transition: 'all 0.2s',
                   }}>
 
-                  {/* Part header */}
+                  {/* Part header (clickable even when Course 2 is locked so students can preview the syllabus!) */}
                   <button
-                    onClick={() => !partLocked && togglePart(part.number)}
-                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px', background: 'none', border: 'none', cursor: partLocked ? 'default' : 'pointer', textAlign: 'left' }}>
+                    onClick={() => togglePart(part.key)}
+                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
                     <div style={{ width: 34, height: 34, borderRadius: 10, background: partLocked ? 'var(--bg-elevated)' : `${part.color}18`, border: `1px solid ${partLocked ? 'var(--border-subtle)' : part.color + '40'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontWeight: 800, color: partLocked ? 'var(--text-tertiary)' : part.color, fontFamily: 'monospace' }} className="text-xs">
                       {partLocked ? <Lock size={13} /> : partDone ? <CheckCircle2 size={14} color={part.color} /> : part.number}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
-                        <span style={{ display: 'block', fontFamily: 'monospace', color: partLocked ? 'var(--text-tertiary)' : `${part.color}90`, letterSpacing: '0.12em', margin: 0 }} className="text-[9px]">PART {part.number}</span>
-                        {!partLocked && <span style={{ color: 'var(--text-tertiary)', fontFamily: 'monospace' }} className="text-micro">{doneInPart}/{part.modules.length}</span>}
-                        {hasNextMod && <span style={{ fontFamily: 'monospace', color: 'var(--ac-cyan)', letterSpacing: '0.1em', background: 'rgba(78,205,196,0.12)', padding: '1px 6px', borderRadius: 4 }} className="text-[9px]">ACTIVE</span>}
-                        {partDone && !partLocked && <span style={{ fontFamily: 'monospace', color: `${part.color}`, letterSpacing: '0.1em', background: `${part.color}15`, padding: '1px 6px', borderRadius: 4 }} className="text-[9px]">COMPLETE</span>}
+                        <span style={{ display: 'block', fontFamily: 'monospace', color: partLocked ? 'var(--text-tertiary)' : `${part.color}`, letterSpacing: '0.12em', margin: 0, textTransform: 'uppercase' }} className="text-[9px]">{part.badge}</span>
+                        <span style={{ color: 'var(--text-tertiary)', fontFamily: 'monospace' }} className="text-micro">{doneInPart}/{part.modules.length}</span>
+                        {hasNextMod && !partLocked && <span style={{ fontFamily: 'monospace', color: 'var(--ac-cyan)', letterSpacing: '0.1em', background: 'rgba(78,205,196,0.12)', padding: '1px 6px', borderRadius: 4 }} className="text-[9px]">ACTIVE</span>}
+                        {partDone && !partLocked && <span style={{ fontFamily: 'monospace', color: part.color, letterSpacing: '0.1em', background: `${part.color}15`, padding: '1px 6px', borderRadius: 4 }} className="text-[9px]">COMPLETE</span>}
+                        {partLocked && selectedCourseId !== 'uk-accounting' && (
+                          <span
+                            style={{
+                              fontFamily: 'monospace',
+                              color: selectedAccentColor,
+                              letterSpacing: '0.08em',
+                              background: selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.12)' : 'rgba(217,119,87,0.12)',
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                            }}
+                            className="text-[9px]"
+                          >
+                            PREVIEW
+                          </span>
+                        )}
                       </div>
-                      <span style={{ display: 'block', fontWeight: 600, color: partLocked ? 'var(--text-tertiary)' : 'var(--text-primary)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} className="text-sm">{part.title}</span>
+                      <span style={{ display: 'block', fontWeight: 600, color: partLocked ? 'var(--text-secondary)' : 'var(--text-primary)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} className="text-sm">{part.title}</span>
                     </div>
                     {!partLocked && (
                       <div style={{ width: 72, height: 3, borderRadius: 3, background: 'var(--bg-elevated)', flexShrink: 0, overflow: 'hidden' }}>
                         <motion.div
                           initial={{ width: 0 }} animate={{ width: `${partPct}%` }}
-                          transition={{ duration: 0.9, delay: 0.5 + pi * 0.03 }}
+                          transition={{ duration: 0.9, delay: 0.3 + pi * 0.03 }}
                           style={{ height: '100%', borderRadius: 3, background: part.color, boxShadow: `0 0 5px ${part.color}` }} />
                       </div>
                     )}
                     <div style={{ color: 'var(--text-tertiary)', flexShrink: 0 }}>
-                      {partLocked ? <Lock size={13} color="var(--text-tertiary)" /> : isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                     </div>
                   </button>
 
@@ -641,7 +824,7 @@ export default function DashboardPage() {
                         initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }}
                         style={{ overflow: 'hidden' }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))', gap: 7, padding: '4px 14px 14px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(215px,1fr))', gap: 7, padding: '4px 14px 14px' }}>
                           {part.modules.map(moduleId => (
                             <div key={moduleId}
                               onMouseEnter={() => setHoveredModule(moduleId)}
@@ -658,8 +841,8 @@ export default function DashboardPage() {
                                   <motion.div
                                     initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
                                     exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }}
-                                    style={{ position: 'absolute', zIndex: 50, background: 'var(--glass-overlay)', border: `1px solid ${part.color}30`, borderRadius: 10, padding: '8px 12px', pointerEvents: 'none', marginTop: 4, maxWidth: 200, backdropFilter: 'blur(12px)' }}>
-                                    <p style={{ color: 'var(--text-primary)', margin: 0 }} className="text-tiny">{MODULE_TITLES[moduleId]}</p>
+                                    style={{ position: 'absolute', zIndex: 50, background: 'var(--glass-overlay)', border: `1px solid ${part.color}30`, borderRadius: 10, padding: '8px 12px', pointerEvents: 'none', marginTop: 4, maxWidth: 220, backdropFilter: 'blur(12px)' }}>
+                                    <p style={{ color: 'var(--text-primary)', margin: 0 }} className="text-tiny">{ALL_MODULE_TITLES[moduleId]}</p>
                                     <p style={{ color: 'var(--text-tertiary)', fontFamily: 'monospace', marginTop: 2 }} className="text-[9px]">
                                       {getModuleStatus(moduleId) === 'completed' ? '✓ Completed' : 'Click to start →'}
                                     </p>
@@ -676,47 +859,115 @@ export default function DashboardPage() {
               )
             })}
           </div>
+
+          {!selectedCourseProgress.isUnlocked && selectedBlockingPrereq && blockingPrereqProgress && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 20,
+                background: 'radial-gradient(circle at center, color-mix(in srgb, var(--bg) 72%, transparent), color-mix(in srgb, var(--bg) 35%, transparent))',
+              }}
+            >
+              <div
+                style={{
+                  maxWidth: 440,
+                  width: '100%',
+                  textAlign: 'center',
+                  padding: '24px 24px',
+                  borderRadius: 16,
+                  background: 'color-mix(in srgb, var(--bg-alt) 92%, transparent)',
+                  border: `1px solid ${selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.38)' : 'rgba(217,119,87,0.38)'}`,
+                  boxShadow: '0 20px 50px rgba(0,0,0,0.35)',
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
+                }}
+              >
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    margin: '0 auto 12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.14)' : 'rgba(217,119,87,0.14)',
+                    border: `1px solid ${selectedCourseId === 'uk-tax-investigations' ? 'rgba(45,212,191,0.35)' : 'rgba(217,119,87,0.35)'}`,
+                    color: selectedAccentColor,
+                  }}
+                >
+                  <Lock size={19} />
+                </div>
+                <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 800, color: 'var(--text-primary)', fontFamily: '"Montserrat", sans-serif' }}>
+                  Unlock {selectedCourse.shortTitle}
+                </h3>
+                <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  Complete Course {directPrereqCourse?.order ?? 1} to reveal and start all {selectedCourse.moduleIds.length} modules ({blockingPrereqProgress.completedCount}/{selectedBlockingPrereq.moduleIds.length} done in Course {selectedBlockingPrereq.order}).
+                </p>
+                <Link href={`/course/${blockingPrereqProgress.nextRecommendedModule}`} style={{ textDecoration: 'none' }}>
+                  <button
+                    type="button"
+                    className="student-primary-button"
+                    style={{ margin: '0 auto', display: 'inline-flex' }}
+                  >
+                    Continue Course {selectedBlockingPrereq.order} ({getModuleCode(blockingPrereqProgress.nextRecommendedModule)}) <ArrowRight size={14} />
+                  </button>
+                </Link>
+              </div>
+            </div>
+          )}
+          </div>
         </div>
 
-        {/* ── Certificate ── */}
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }}
+        {/* ── Certificates ── */}
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}
           style={{ marginTop: 20, background: 'var(--card-bg)', border: '1px solid rgba(232,184,75,0.20)', borderRadius: 18, padding: '20px 22px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-            <Award size={18} color="#E8B84B" />
-            <h2 style={{ fontWeight: 700, margin: 0, color: 'var(--text-primary)' }} className="text-[15px]">Certificate</h2>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Award size={18} color="#E8B84B" />
+              <h2 style={{ fontWeight: 700, margin: 0, color: 'var(--text-primary)' }} className="text-[15px]">Certificates</h2>
+            </div>
+            <Link href="/certificate" style={{ fontSize: 12, color: 'var(--ac-cyan)', textDecoration: 'none', fontWeight: 600 }}>
+              Manage Certificates →
+            </Link>
           </div>
 
           {progress?.certificates && progress.certificates.length > 0 ? (
-            progress.certificates.map(cert => (
-              <motion.div key={cert.id} whileHover={{ scale: 1.01 }}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 18px', background: 'rgba(232,184,75,0.08)', border: '1px solid rgba(232,184,75,0.25)', borderRadius: 12, flexWrap: 'wrap', gap: 12 }}>
-                <div>
-                  <p style={{ fontWeight: 700, color: '#E8B84B', margin: 0 }} className="text-sm">UK Bookkeeping, Accounting &amp; Taxation</p>
-                  <p style={{ color: 'rgba(232,184,75,0.6)', marginTop: 3 }} className="text-tiny">Score: {cert.final_score}% · Issued {new Date(cert.completion_date).toLocaleDateString('en-GB')}</p>
-                </div>
-                <Link href={`/verify/${cert.verification_code}`} style={{ textDecoration: 'none' }}>
-                  <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
-                    style={{ padding: '9px 18px', background: 'rgba(232,184,75,0.15)', border: '1px solid rgba(232,184,75,0.4)', borderRadius: 9, color: '#E8B84B', fontWeight: 700, cursor: 'pointer' }} className="text-small">
-                    View Certificate
-                  </motion.button>
-                </Link>
-              </motion.div>
-            ))
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {progress.certificates.map(cert => (
+                <motion.div key={cert.id} whileHover={{ scale: 1.01 }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 18px', background: 'rgba(232,184,75,0.08)', border: '1px solid rgba(232,184,75,0.25)', borderRadius: 12, flexWrap: 'wrap', gap: 12 }}>
+                  <div>
+                    <p style={{ fontWeight: 700, color: '#E8B84B', margin: 0 }} className="text-sm">{cert.course_title || 'UK Bookkeeping, Accounting & Taxation'}</p>
+                    <p style={{ color: 'rgba(232,184,75,0.7)', marginTop: 3 }} className="text-tiny">Score: {cert.final_score}% · Issued {new Date(cert.completion_date).toLocaleDateString('en-GB')}</p>
+                  </div>
+                  <Link href={`/verify/${cert.verification_code}`} style={{ textDecoration: 'none' }}>
+                    <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
+                      style={{ padding: '9px 18px', background: 'rgba(232,184,75,0.15)', border: '1px solid rgba(232,184,75,0.4)', borderRadius: 9, color: '#E8B84B', fontWeight: 700, cursor: 'pointer' }} className="text-small">
+                      View Certificate
+                    </motion.button>
+                  </Link>
+                </motion.div>
+              ))}
+            </div>
           ) : (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, padding: '16px 18px', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 12 }}>
               <AlertCircle size={16} color="var(--text-tertiary)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ flex: 1 }}>
-                <p style={{ fontWeight: 600, color: 'var(--text-secondary)', margin: '0 0 4px' }} className="text-small">Certificate not yet earned</p>
+                <p style={{ fontWeight: 600, color: 'var(--text-secondary)', margin: '0 0 4px' }} className="text-small">Three verifiable certificates available</p>
                 <p style={{ color: 'var(--text-tertiary)', lineHeight: 1.6, margin: '0 0 12px' }} className="text-xs">
-                  Complete all 87 modules and pass the final exam with 70%+ to receive your verifiable certificate.
+                  Earn your Course 1 certificate after completing all 87 core modules (70%+ on M87), then unlock Course 2 (Virtual CFO) and Course 3 (Tax Investigations &amp; Disputes), each with its own verifiable certificate.
                 </p>
-                {/* Progress toward certificate */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ flex: 1, height: 4, borderRadius: 4, background: 'var(--bg-elevated)', overflow: 'hidden' }}>
-                    <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 1.2, delay: 0.6 }}
+                  <div style={{ flex: 1, height: 4, borderRadius: 4, background: 'var(--bg-surface)', overflow: 'hidden' }}>
+                    <motion.div initial={{ width: 0 }} animate={{ width: `${course1Progress.percentage}%` }} transition={{ duration: 1.2, delay: 0.5 }}
                       style={{ height: '100%', borderRadius: 4, background: 'linear-gradient(90deg,#E8B84B,#9B6FD0)', boxShadow: '0 0 8px rgba(232,184,75,0.3)' }} />
                   </div>
-                  <span style={{ color: 'var(--ac-cyan)', fontFamily: 'monospace', flexShrink: 0 }} className="text-tiny">{completed}/87</span>
+                  <span style={{ color: 'var(--ac-cyan)', fontFamily: 'monospace', flexShrink: 0 }} className="text-tiny">{course1Progress.completedCount}/87</span>
                 </div>
               </div>
             </div>
@@ -724,13 +975,14 @@ export default function DashboardPage() {
         </motion.div>
 
         {/* ── Quick actions row ── */}
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.65 }}
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }}
           style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 10 }}>
           {[
             { label: 'Continue learning', icon: Play, color: '#4ECDC4', href: `/course/${nextModule}` },
-            { label: 'Browse curriculum', icon: BookOpen, color: '#9B6FD0', action: () => togglePart(1) },
-            { label: 'View certificate', icon: Award, color: '#E8B84B', href: completed === 87 ? `/verify/${progress?.certificates[0]?.verification_code}` : undefined },
-            { label: 'Track progress', icon: TrendingUp, color: '#52D98B', action: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
+            { label: 'View all courses', icon: BookOpen, color: '#9B6FD0', href: '/courses' },
+            { label: 'Virtual CFO track', icon: Sparkles, color: '#D97757', action: () => { setSelectedCourseId('uk-virtual-cfo'); setExpandedParts(new Set(['uk-virtual-cfo:1'])) } },
+            { label: 'Tax Investigations', icon: Shield, color: '#2dd4bf', action: () => { setSelectedCourseId('uk-tax-investigations'); setExpandedParts(new Set(['uk-tax-investigations:1'])) } },
+            { label: 'Certificates', icon: Award, color: '#E8B84B', href: '/certificate' },
           ].map(({ label, icon: Icon, color, href, action }) => (
             <motion.div key={label}
               whileHover={{ scale: 1.03, y: -2 }} whileTap={{ scale: 0.97 }}
