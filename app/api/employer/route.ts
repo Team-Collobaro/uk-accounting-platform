@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { User } from '@supabase/supabase-js'
 import { createServerSupabaseClient, supabaseAdmin } from '@/lib/supabase-server'
 import { getAppUrl } from '@/lib/url'
+import {
+  COURSE_1_MODULE_IDS,
+  COURSE_2_MODULE_IDS,
+  COURSE_3_MODULE_IDS,
+} from '@/lib/courses'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -109,6 +114,9 @@ export async function GET() {
     )
 
     // Build internal team list
+    const course1SetTeam = new Set(COURSE_1_MODULE_IDS)
+    const course2SetTeam = new Set(COURSE_2_MODULE_IDS)
+    const course3SetTeam = new Set(COURSE_3_MODULE_IDS)
     const team = (invites ?? []).map((invite: {
       email: string
       auth_user_id: string | null
@@ -116,12 +124,15 @@ export async function GET() {
       invited_at: string
     }) => {
       const student = invite.auth_user_id ? studentsById.get(invite.auth_user_id) : undefined
+      const doneList = (student?.completed_modules as string[] | undefined) ?? []
       return {
         id: invite.auth_user_id ?? `invite:${invite.email}`,
         name: (student?.name as string | undefined) ?? invite.email.split('@')[0],
         email: (student?.email as string | undefined) ?? invite.email,
         enrolledAt: (student?.created_at as string | undefined) ?? invite.invited_at,
-        completedModules: ((student?.completed_modules as string[] | undefined) ?? []).length,
+        completedModules: doneList.filter((m) => course1SetTeam.has(m)).length,
+        course2Completed: doneList.filter((m) => course2SetTeam.has(m)).length,
+        course3Completed: doneList.filter((m) => course3SetTeam.has(m)).length,
         avgScore: Math.round(Number(student?.avg_quiz_score ?? 0)),
         certificateEarned: invite.auth_user_id ? certMap.has(invite.auth_user_id) : false,
         status: student ? 'active' : 'invited',
@@ -135,12 +146,15 @@ export async function GET() {
       if (representedIds.has(memberId)) continue
       const student = studentsById.get(memberId)
       if (!student) continue
+      const doneList = (student.completed_modules as string[] | undefined) ?? []
       team.push({
         id: memberId,
         name: student.name as string,
         email: student.email as string,
         enrolledAt: student.created_at as string,
-        completedModules: ((student.completed_modules as string[] | undefined) ?? []).length,
+        completedModules: doneList.filter((m) => course1SetTeam.has(m)).length,
+        course2Completed: doneList.filter((m) => course2SetTeam.has(m)).length,
+        course3Completed: doneList.filter((m) => course3SetTeam.has(m)).length,
         avgScore: Math.round(Number(student.avg_quiz_score ?? 0)),
         certificateEarned: certMap.has(memberId),
         status: 'active',
@@ -148,14 +162,25 @@ export async function GET() {
     }
 
     // 4. Build Global Talent Directory (Students taking exams to be hired)
+    const course1Set = new Set(COURSE_1_MODULE_IDS)
+    const course2Set = new Set(COURSE_2_MODULE_IDS)
+    const course3Set = new Set(COURSE_3_MODULE_IDS)
+
     const liveCandidates = (allStudents ?? []).map((s: Record<string, unknown>) => {
       const completedList = (s.completed_modules as string[] | undefined) ?? []
+      const course1Completed = completedList.filter((m) => course1Set.has(m)).length
+      const course2Completed = completedList.filter((m) => course2Set.has(m)).length
+      const course3Completed = completedList.filter((m) => course3Set.has(m)).length
       const score = Math.round(Number(s.avg_quiz_score ?? 0))
       const hasCert = certMap.has(s.id as string)
       const certInfo = certMap.get(s.id as string)
 
       let statusTier = 'Exam Candidate'
-      if (hasCert || completedList.length >= 87) {
+      if (course3Completed >= COURSE_3_MODULE_IDS.length) {
+        statusTier = 'Certified Tax Investigations Specialist'
+      } else if (course2Completed >= COURSE_2_MODULE_IDS.length) {
+        statusTier = 'Certified Virtual CFO'
+      } else if (hasCert || course1Completed >= COURSE_1_MODULE_IDS.length) {
         statusTier = 'Certified Practitioner'
       } else if (score >= 85) {
         statusTier = 'High Distinction'
@@ -173,6 +198,9 @@ export async function GET() {
       if (completedList.some(m => ['m27', 'm28', 'm29', 'm30', 'm31', 'm32', 'm33', 'm34'].includes(m))) skills.push('Statutory Accounts (FRS 102/105)')
       if (completedList.some(m => ['m35', 'm36', 'm37', 'm38', 'm39', 'm40'].includes(m))) skills.push('Corporation Tax (CT600)')
       if (completedList.some(m => ['m41', 'm42', 'm43', 'm44', 'm45', 'm46', 'm47', 'm48'].includes(m))) skills.push('Self Assessment (SA100)')
+      if (completedList.some(m => /^f[1-8]$/.test(m))) skills.push('Advisory & AI-Augmented Practice')
+      if (completedList.some(m => /^a(?:3a|[1-9]|1[0-9]|20)$/.test(m))) skills.push('Virtual CFO & Financial Modelling')
+      if (completedList.some(m => /^b(?:[1-9]|1[0-9]|20)$/.test(m))) skills.push('HMRC Enquiries & Tax Disputes')
       if (skills.length === 0) skills.push('UK Accounting Fundamentals', 'Exam In Progress')
 
       return {
@@ -180,16 +208,30 @@ export async function GET() {
         name: (s.name as string) || (s.email as string)?.split('@')[0] || 'Accounting Candidate',
         email: s.email as string,
         examScore: score,
-        modulesCompleted: completedList.length,
+        modulesCompleted: course1Completed,
+        course1Completed,
+        course2Completed,
+        course3Completed,
+        totalModules: COURSE_1_MODULE_IDS.length,
         certificateEarned: hasCert,
         verificationCode: certInfo?.code ?? null,
         verificationUrl: certInfo?.url ?? null,
         statusTier,
         readiness: hasCert || score >= 80 ? 'Interview Ready' : completedList.length > 20 ? 'Active Candidate' : 'In Examination',
         location: 'United Kingdom (Remote / Hybrid)',
-        desiredRole: hasCert ? 'UK Practice Accountant' : 'Junior Accountant / Bookkeeper',
+        desiredRole: course3Completed >= COURSE_3_MODULE_IDS.length
+          ? 'Tax Investigations & Disputes Specialist'
+          : course2Completed >= COURSE_2_MODULE_IDS.length
+          ? 'Virtual CFO / Fractional FD'
+          : hasCert
+            ? 'UK Practice Accountant'
+            : 'Junior Accountant / Bookkeeper',
         topSkills: skills,
-        bio: `Enrolled in the 150-hour UK Bookkeeping, Accounting & Taxation qualification. Completed ${completedList.length} of 87 modules with ${score}% average exam score.`,
+        bio: course3Completed > 0
+          ? `Completed ${course1Completed}/87 Core UK Accounting, ${course2Completed}/29 Virtual CFO, and ${course3Completed}/20 Tax Investigations & Disputes modules with ${score}% average exam score.`
+          : course2Completed > 0
+          ? `Completed ${course1Completed}/87 Core UK Accounting modules and ${course2Completed}/29 Virtual CFO / Fractional FD modules with ${score}% average exam score.`
+          : `Enrolled in the 150-hour UK Bookkeeping, Accounting & Taxation qualification. Completed ${course1Completed} of 87 modules with ${score}% average exam score.`,
         enrolledAt: s.created_at as string,
         isLiveStudent: true,
       }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-server'
 import { requireSuperAdminUser } from '@/lib/superadmin'
+import { COURSE_1_MODULE_IDS, COURSE_2_MODULE_IDS, COURSE_3_MODULE_IDS } from '@/lib/courses'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -74,10 +75,16 @@ export async function GET() {
     }
 
     // Combine student data
+    const course1Set = new Set(COURSE_1_MODULE_IDS)
+    const course2Set = new Set(COURSE_2_MODULE_IDS)
+    const course3Set = new Set(COURSE_3_MODULE_IDS)
     const enhancedStudents = (students ?? []).map((s: Record<string, unknown>) => {
       const id = s.id as string
       const activeList = sessionsByUser.get(id) ?? []
       const completedModules = (s.completed_modules as string[] | undefined) ?? []
+      const course1Completed = completedModules.filter((m) => course1Set.has(m)).length
+      const course2Completed = completedModules.filter((m) => course2Set.has(m)).length
+      const course3Completed = completedModules.filter((m) => course3Set.has(m)).length
       const avgScore = Math.round(Number(s.avg_quiz_score ?? 0))
       const flaggedCount = flaggedCountByUser.get(id) ?? 0
       const hasCertificate = certSet.has(id)
@@ -86,8 +93,13 @@ export async function GET() {
         id,
         name: (s.name as string) || (s.email as string)?.split('@')[0] || 'Student',
         email: s.email as string,
-        modulesCompleted: completedModules.length,
-        totalModules: 87,
+        modulesCompleted: course1Completed,
+        course1Completed,
+        course2Completed,
+        course3Completed,
+        totalModules: COURSE_1_MODULE_IDS.length,
+        course2TotalModules: COURSE_2_MODULE_IDS.length,
+        course3TotalModules: COURSE_3_MODULE_IDS.length,
         avgScore,
         weakTopics: (s.weak_topics as string[] | undefined) ?? [],
         totalTokens: Number(s.total_tokens_used ?? 0),

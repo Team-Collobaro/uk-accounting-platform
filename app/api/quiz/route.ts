@@ -9,7 +9,7 @@ import {
   validateGeneratedQuiz,
 } from '@/lib/quiz-security'
 import { canAccessModule, previousModuleId } from '@/lib/course-access'
-import courseData from '@/lib/courseDataRaw.json'
+import { getRawModule } from '@/lib/courseCatalogData'
 import type { QuizQuestion } from '@/types'
 
 export const runtime = 'nodejs'
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { moduleId, moduleTitle, partNumber, partTitle } = body
-    const requestedCount = Number.isInteger(body.count) ? Math.min(10, Math.max(1, body.count!)) : 5
+    const requestedCount = Number.isInteger(body.count) ? Math.min(12, Math.max(1, body.count!)) : 5
 
     if (!MODULE_ID_PATTERN.test(moduleId ?? '')) {
       return NextResponse.json({ error: 'A valid moduleId is required' }, { status: 400 })
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const rawModule = (courseData as any[]).find((m: any) => m.id === moduleId)
+    const rawModule = getRawModule(moduleId)
     let questions: QuizQuestion[] = []
 
     // 1. Primary: Use pre-authored curated questions from courseDataRaw.json if present

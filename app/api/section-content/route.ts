@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import courseData from '@/lib/courseDataRaw.json'
+import { getRawModule } from '@/lib/courseCatalogData'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
-import { canAccessModule, previousModuleId } from '@/lib/course-access'
+import { checkModuleAccess } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
 
 export async function GET(req: NextRequest) {
@@ -16,17 +16,28 @@ export async function GET(req: NextRequest) {
     const supabase = await createServerSupabaseClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!await canAccessModule(user.id, moduleId)) {
+
+    const access = await checkModuleAccess(user.id, moduleId)
+    if (!access.allowed) {
       return NextResponse.json(
-        { error: 'Complete the previous module assessment first', prerequisite: previousModuleId(moduleId) },
+        {
+          error: access.courseLocked
+            ? `Complete ${access.requiredCourseTitle} before unlocking this course`
+            : 'Complete the previous module assessment first',
+          prerequisite: access.prerequisite,
+          courseLocked: access.courseLocked,
+          requiredCourseId: access.requiredCourseId,
+          requiredCourseTitle: access.requiredCourseTitle,
+          nextRequiredModule: access.nextRequiredModule,
+        },
         { status: 403 }
       )
     }
 
-    const module = courseData.find((m: any) => m.id === moduleId)
-    if (!module) return NextResponse.json({ content: '' })
+    const rawModule = getRawModule(moduleId)
+    if (!rawModule) return NextResponse.json({ content: '' })
 
-    const section = module.sections?.find((s: any) => s.id === sectionId)
+    const section = rawModule.sections?.find((s) => s.id === sectionId)
     return NextResponse.json({ content: section?.contentHtml || '' })
   } catch (err) {
     console.error('section-content route error:', err)

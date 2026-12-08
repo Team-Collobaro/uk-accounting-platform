@@ -15,6 +15,14 @@ import {
   validateGeneratedQuiz,
   validateQuizAnswers,
 } from '@/lib/quiz-security'
+import {
+  COURSES,
+  getCourseForModule,
+  isCourseCompleted,
+  isCourseUnlocked,
+  type CourseId,
+} from '@/lib/courses'
+
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
@@ -144,11 +152,12 @@ export async function POST(req: NextRequest) {
 
     const allResults = await supabaseAdmin
       .from('quiz_results')
-      .select('percentage')
+      .select('module_id, percentage')
       .eq('student_id', user.id)
     if (allResults.error) throw allResults.error
 
-    const scores = (allResults.data ?? []).map((row: { percentage: number }) => Number(row.percentage))
+    const allResultRows = (allResults.data ?? []) as Array<{ module_id: string; percentage: number }>
+    const scores = allResultRows.map((row) => Number(row.percentage))
     const avgScore = scores.length > 0
       ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length)
       : 0
@@ -157,27 +166,57 @@ export async function POST(req: NextRequest) {
       ? [...student.completedModules, attempt.module_id]
       : student.completedModules
 
+    // Auto-enroll in any follow-on course that just became unlocked
+    const enrolledCourses = new Set<string>(
+      student.enrolledCourses.length > 0 ? student.enrolledCourses : ['uk-accounting']
+    )
+    let unlockedCourseId: CourseId | null = null
+    for (const c of COURSES) {
+      if (c.prerequisiteCourseId && isCourseUnlocked(c.id, completedModules)) {
+        if (!enrolledCourses.has(c.id)) {
+          enrolledCourses.add(c.id)
+          unlockedCourseId = c.id
+        }
+      }
+    }
+
     await updateStudent(user.id, {
       avgQuizScore: avgScore,
       weakTopics: updatedWeak,
       completedModules,
+      enrolledCourses: Array.from(enrolledCourses),
     })
 
+    // Course-specific certificate issuance
+    const currentCourse = getCourseForModule(attempt.module_id)
     let certificateEarned = false
-    if (completedModules.length >= 87 && await isEligible(user.id)) {
+    let certificateCourseTitle: string | null = null
+
+    if (currentCourse && isCourseCompleted(currentCourse.id, completedModules) && await isEligible(user.id, currentCourse.id)) {
       const { data: existingCertificate } = await supabaseAdmin
         .from('certificates')
         .select('id, is_valid')
         .eq('student_id', user.id)
+        .eq('course_title', currentCourse.certificateTitle)
         .order('completion_date', { ascending: false })
         .limit(1)
         .maybeSingle()
 
       if (!existingCertificate) {
-        await generateCertificate({ ...student, completedModules }, avgScore)
+        const courseModuleSet = new Set(currentCourse.moduleIds)
+        const courseScores = allResultRows
+          .filter((row) => courseModuleSet.has(row.module_id))
+          .map((row) => Number(row.percentage))
+        const courseAvgScore = courseScores.length > 0
+          ? Math.round(courseScores.reduce((sum, value) => sum + value, 0) / courseScores.length)
+          : avgScore
+
+        await generateCertificate({ ...student, completedModules }, courseAvgScore, currentCourse.id)
         certificateEarned = true
+        certificateCourseTitle = currentCourse.certificateTitle
       } else {
         certificateEarned = existingCertificate.is_valid === true
+        if (certificateEarned) certificateCourseTitle = currentCourse.certificateTitle
       }
     }
 
@@ -202,6 +241,8 @@ export async function POST(req: NextRequest) {
       weakAreas,
       explanations,
       certificateEarned,
+      certificateCourseTitle,
+      unlockedCourseId,
       resultId: result.id,
     })
   } catch (err) {

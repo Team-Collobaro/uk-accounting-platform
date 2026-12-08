@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient, getStudent, getModuleProgress, supabaseAdmin } from '@/lib/supabase-server'
 import { getStudentCost } from '@/lib/costTracker'
+import {
+  ALL_GRADED_MODULE_IDS,
+  COURSES,
+  getCourseProgress,
+  getNextRecommendedModuleOverall,
+  type CourseId,
+  type CourseProgressSummary,
+} from '@/lib/courses'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
+export async function GET(_req: NextRequest) {
   try {
     const supabase = await createServerSupabaseClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -32,23 +40,29 @@ export async function GET(req: NextRequest) {
       .eq('student_id', user.id)
       .eq('is_valid', true)
 
-    // Determine next recommended module
     const completedSet = new Set(
       moduleProgress
         .filter((progress) => progress.status === 'completed')
         .map((progress) => progress.moduleId)
     )
-    const completedModules = Array.from(completedSet).sort()
-    let nextRecommendedModule = 'm01'
-    for (let i = 1; i <= 87; i++) {
-      const id = `m${String(i).padStart(2, '0')}`
-      if (!completedSet.has(id)) {
-        nextRecommendedModule = id
-        break
-      }
+
+    // Preserve canonical curriculum ordering for completedModules
+    const completedModules = ALL_GRADED_MODULE_IDS.filter((id) => completedSet.has(id))
+    const nextRecommendedModule = getNextRecommendedModuleOverall(completedSet)
+
+    const courseSummaries = COURSES.map((course) => getCourseProgress(course.id, completedSet))
+    const courseProgress: Record<CourseId, CourseProgressSummary> = {
+      'uk-accounting': courseSummaries[0],
+      'uk-virtual-cfo': courseSummaries[1],
+      'uk-tax-investigations': courseSummaries[2],
     }
 
-    const overallPercentage = Math.round((completedModules.length / 87) * 100)
+    const activeCourseId: CourseId = courseProgress['uk-tax-investigations'].isUnlocked
+      ? 'uk-tax-investigations'
+      : courseProgress['uk-virtual-cfo'].isUnlocked
+      ? 'uk-virtual-cfo'
+      : 'uk-accounting'
+    const overallPercentage = courseProgress[activeCourseId].percentage
 
     return NextResponse.json({
       completedModules,
@@ -57,7 +71,10 @@ export async function GET(req: NextRequest) {
       certificates: certificates ?? [],
       totalCost: costReport.totalCostUsd,
       nextRecommendedModule,
+      activeCourseId,
       overallPercentage,
+      courses: courseSummaries,
+      courseProgress,
       weakTopics: student.weakTopics,
       avgQuizScore: student.avgQuizScore,
     })
@@ -67,7 +84,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(_req: NextRequest) {
   try {
     const supabase = await createServerSupabaseClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
