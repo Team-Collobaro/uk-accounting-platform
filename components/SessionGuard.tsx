@@ -1,9 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
 import { createClientComponentClient } from '@/lib/supabase'
 import { ShieldAlert } from 'lucide-react'
+
+const COUNTDOWN_SECONDS = 5
+const AUTH_PATHS = ['/login', '/register', '/forgot-password', '/reset-password']
 
 function parseSessionId(token: string): string | null {
   try {
@@ -18,11 +21,46 @@ function parseSessionId(token: string): string | null {
 
 export default function SessionGuard() {
   const router = useRouter()
+  const pathname = usePathname()
   const supabase = createClientComponentClient()
   const [warningMessage, setWarningMessage] = useState<string | null>(null)
+  const [kickReason, setKickReason] = useState<string>('signed_in_elsewhere')
+  const [countdown, setCountdown] = useState<number>(COUNTDOWN_SECONDS)
   const isKickingOutRef = useRef(false)
 
+  const completeRedirect = useCallback(
+    (reason: string) => {
+      setWarningMessage(null)
+      isKickingOutRef.current = false
+      const target = `/login?reason=${encodeURIComponent(reason)}`
+      router.replace(target)
+      router.refresh()
+    },
+    [router]
+  )
+
+  // Countdown timer while the "Session Ended" modal is displayed
   useEffect(() => {
+    if (!warningMessage) return
+
+    if (countdown <= 0) {
+      completeRedirect(kickReason)
+      return
+    }
+
+    const timer = setTimeout(() => {
+      setCountdown((prev) => prev - 1)
+    }, 1000)
+
+    return () => clearTimeout(timer)
+  }, [warningMessage, countdown, kickReason, completeRedirect])
+
+  useEffect(() => {
+    // Do not run session heartbeats on public authentication pages
+    if (pathname && AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+      return
+    }
+
     let heartbeatTimer: NodeJS.Timeout | null = null
     let channel: ReturnType<typeof supabase.channel> | null = null
 
@@ -53,18 +91,17 @@ export default function SessionGuard() {
         if (isKickingOutRef.current) return
         isKickingOutRef.current = true
 
-        setWarningMessage('Your account was logged in from another device or location. Only one active student session is allowed.')
+        setKickReason(reason)
+        setCountdown(COUNTDOWN_SECONDS)
+        setWarningMessage(
+          'Your account was logged in from another device or location. Only one active student session is allowed.'
+        )
 
         try {
           await supabase.auth.signOut({ scope: 'local' })
         } catch {
           // ignore error
         }
-
-        setTimeout(() => {
-          router.push(`/login?reason=${encodeURIComponent(reason)}`)
-          router.refresh()
-        }, 2200)
       }
 
       // 1. Supabase Realtime subscription for immediate push notification
@@ -129,7 +166,7 @@ export default function SessionGuard() {
       if (heartbeatTimer) clearInterval(heartbeatTimer)
       if (channel) supabase.removeChannel(channel)
     }
-  }, [router, supabase])
+  }, [pathname, router, supabase])
 
   if (!warningMessage) return null
 
@@ -200,14 +237,47 @@ export default function SessionGuard() {
         </p>
         <div
           style={{
-            display: 'inline-flex',
+            display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
-            gap: 8,
-            fontSize: 13,
-            color: '#9ca3af',
+            gap: 12,
           }}
         >
-          Redirecting to sign in page…
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 13,
+              fontWeight: 600,
+              color: '#6b7280',
+            }}
+          >
+            <span>
+              Redirecting to sign in page in{' '}
+              <strong style={{ color: '#dc2626', fontVariantNumeric: 'tabular-nums' }}>
+                {Math.max(0, countdown)}s
+              </strong>
+              …
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => completeRedirect(kickReason)}
+            style={{
+              padding: '8px 18px',
+              borderRadius: 8,
+              border: '1px solid #e5e7eb',
+              background: '#f9fafb',
+              color: '#111827',
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+            }}
+          >
+            Sign in now
+          </button>
         </div>
       </div>
     </div>
