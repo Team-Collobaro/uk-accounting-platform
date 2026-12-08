@@ -31,6 +31,8 @@ interface StudentItem {
   name: string
   email: string
   modulesCompleted: number
+  course2Completed?: number
+  course3Completed?: number
   totalModules: number
   avgScore: number
   weakTopics: string[]
@@ -1579,7 +1581,7 @@ export default function SuperAdminDashboard() {
                     >
                       <div>
                         <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>{s.name}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{s.modulesCompleted}/87 Modules Completed</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{s.modulesCompleted}/87 Core Modules Completed</div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span
@@ -1861,18 +1863,28 @@ export default function SuperAdminDashboard() {
                               <div style={{ width: 120 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontWeight: 700, marginBottom: 4 }}>
                                   <span style={{ color: 'var(--text-primary)' }}>{s.modulesCompleted}/87</span>
-                                  <span style={{ color: 'var(--ac-cyan)' }}>{Math.round((s.modulesCompleted / 87) * 100)}%</span>
+                                  <span style={{ color: 'var(--ac-cyan)' }}>{Math.min(100, Math.round((s.modulesCompleted / 87) * 100))}%</span>
                                 </div>
                                 <div style={{ height: 4, borderRadius: 999, background: 'var(--bg-hover)', overflow: 'hidden' }}>
                                   <div
                                     style={{
-                                      width: `${(s.modulesCompleted / 87) * 100}%`,
+                                      width: `${Math.min(100, (s.modulesCompleted / 87) * 100)}%`,
                                       height: '100%',
                                       borderRadius: 999,
                                       background: 'linear-gradient(90deg, var(--ac-cyan), var(--accent))',
                                     }}
                                   />
                                 </div>
+                                {(s.course2Completed ?? 0) > 0 && (
+                                  <div style={{ fontSize: 9.5, fontWeight: 700, color: '#D97757', marginTop: 4 }}>
+                                    VCFO: {s.course2Completed}/29
+                                  </div>
+                                )}
+                                {(s.course3Completed ?? 0) > 0 && (
+                                  <div style={{ fontSize: 9.5, fontWeight: 700, color: '#2dd4bf', marginTop: 2 }}>
+                                    Tax Inv: {s.course3Completed}/20
+                                  </div>
+                                )}
                               </div>
                             </td>
 

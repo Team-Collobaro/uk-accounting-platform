@@ -12,7 +12,7 @@ import '../(dashboard)/dashboard-shell.css'
 const EMPLOYER_NAV = [
   { href: '/employer', label: 'Talent Directory' },
   { href: '/verify', label: 'Verify Certificates', external: true },
-  { href: '/courses', label: 'Curriculum (87)', external: true },
+  { href: '/courses', label: 'Courses', external: true },
 ]
 
 export default function EmployerLayout({ children }: { children: React.ReactNode }) {

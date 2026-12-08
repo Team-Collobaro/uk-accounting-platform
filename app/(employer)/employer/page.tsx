@@ -21,6 +21,8 @@ interface EmployerData {
 
 interface PortalTeamMember extends TeamMember {
   status: 'active' | 'invited'
+  course2Completed?: number
+  course3Completed?: number
 }
 
 interface Candidate {
@@ -29,6 +31,8 @@ interface Candidate {
   email: string
   examScore: number
   modulesCompleted: number
+  course2Completed?: number
+  course3Completed?: number
   certificateEarned: boolean
   verificationCode: string | null
   verificationUrl: string | null
@@ -616,9 +620,9 @@ export default function EmployerPage() {
                       {/* Module Completion Progress */}
                       <div className="space-y-1 mb-3.5">
                         <div className="flex justify-between text-[11px]">
-                          <span style={{ color: 'var(--text-tertiary)' }}>Curriculum Progress</span>
+                          <span style={{ color: 'var(--text-tertiary)' }}>Course 1 Progress</span>
                           <span className="font-bold" style={{ color: 'var(--ink)' }}>
-                            {c.modulesCompleted} / 87 modules ({Math.round(c.modulesCompleted / 87 * 100)}%)
+                            {c.modulesCompleted} / 87 modules ({Math.min(100, Math.round(c.modulesCompleted / 87 * 100))}%)
                           </span>
                         </div>
                         <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-elevated)' }}>
@@ -630,6 +634,16 @@ export default function EmployerPage() {
                             }}
                           />
                         </div>
+                        {((c.course2Completed ?? 0) > 0 || (c.course3Completed ?? 0) > 0) && (
+                          <div className="flex flex-wrap gap-2 pt-1 text-[10px] font-bold">
+                            {(c.course2Completed ?? 0) > 0 && (
+                              <span style={{ color: '#D97757' }}>VCFO: {c.course2Completed}/29</span>
+                            )}
+                            {(c.course3Completed ?? 0) > 0 && (
+                              <span style={{ color: '#2dd4bf' }}>Tax Inv: {c.course3Completed}/20</span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Verified Certificate Check */}
@@ -707,7 +721,7 @@ export default function EmployerPage() {
             <div>
               <h2 className="text-lg font-bold" style={{ color: 'var(--ink)' }}>Internal Staff Training & Progress</h2>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                Track employee progress across all 87 modules and export accredited reports.
+                Track employee progress across Course 1 (87 modules) &amp; Course 2 Virtual CFO (29 modules) and export accredited reports.
               </p>
             </div>
             <button
@@ -773,7 +787,7 @@ export default function EmployerPage() {
                     <th className="text-left px-5 py-3.5">Employee Name</th>
                     <th className="text-left px-5 py-3.5">Email</th>
                     <th className="text-left px-5 py-3.5">Enrolled</th>
-                    <th className="text-left px-5 py-3.5">Curriculum (87)</th>
+                    <th className="text-left px-5 py-3.5">Course 1 (87)</th>
                     <th className="text-left px-5 py-3.5">Avg Score</th>
                     <th className="text-left px-5 py-3.5">Certificate</th>
                   </tr>
@@ -811,6 +825,16 @@ export default function EmployerPage() {
                               {member.completedModules}/87
                             </span>
                           </div>
+                          {((member.course2Completed ?? 0) > 0 || (member.course3Completed ?? 0) > 0) && (
+                            <div className="flex gap-2 mt-1 text-[10px] font-bold">
+                              {(member.course2Completed ?? 0) > 0 && (
+                                <span style={{ color: '#D97757' }}>VCFO {member.course2Completed}/29</span>
+                              )}
+                              {(member.course3Completed ?? 0) > 0 && (
+                                <span style={{ color: '#2dd4bf' }}>Tax Inv {member.course3Completed}/20</span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 font-bold">
                           <span style={{ color: member.avgScore >= 70 ? '#3dd68c' : member.avgScore >= 50 ? 'var(--gold)' : '#e87b6f' }}>
