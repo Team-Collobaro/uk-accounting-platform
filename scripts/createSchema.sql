@@ -65,7 +65,7 @@ create table tutor_sessions (
 create table quiz_attempts (
   id uuid primary key default gen_random_uuid(),
   student_id uuid not null references auth.users(id) on delete cascade,
-  module_id text not null check (module_id ~ '^m(0[1-9]|[1-7][0-9]|8[0-7])$'),
+  module_id text not null check (module_id ~ '^(m(0[1-9]|[1-7][0-9]|8[0-7])|f[1-8]|a(3a|[1-9]|1[0-9]|20)|b([1-9]|1[0-9]|20))$'),
   questions jsonb not null check (jsonb_typeof(questions) = 'array' and jsonb_array_length(questions) > 0),
   status text not null default 'active' check (status in ('active', 'submitted', 'expired')),
   expires_at timestamptz not null default (now() + interval '45 minutes'),
@@ -133,6 +133,8 @@ create table certificates (
   final_score numeric not null,
   is_valid boolean default true
 );
+
+create index certificates_student_course_idx on certificates(student_id, course_title);
 
 -- ─── EMPLOYERS ────────────────────────────────────────────────────────────────
 create table employers (
