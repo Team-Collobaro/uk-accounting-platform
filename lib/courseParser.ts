@@ -64,9 +64,9 @@ function cleanText(html: string): string {
     .trim()
 }
 
-// Extract section number like "1.1", "1.2.3" from a heading string
+// Extract section number like "1.1", "1.2.3", or "3a.1" from a heading string
 function extractSectionNumber(text: string): string | null {
-  const m = text.match(/^(\d+\.\d+(?:\.\d+)?)/)
+  const m = text.match(/^(\d+[a-z]?\.\d+(?:\.\d+)?)/i)
   return m ? m[1] : null
 }
 
@@ -92,7 +92,7 @@ export function parseModuleSections($: cheerio.CheerioAPI, moduleEl: cheerio.Che
     contentParts.length = 0
   }
 
-  moduleEl.find('h2, h3, h4, p, ul, ol, table, div.example, div.warn, div.tip, div.danger').each((_i, el) => {
+  moduleEl.find('h2, h3, h4, p, ul, ol, table, div.example, div.example-box, div.case-study, div.script-block, div.playbook, div.model-sheet, div.commandments, div.audit-list, div.board-pack, div.cash-waterfall, div.dashboard-mock, div.hmrc-letter, div.doc-mock, div.callout, div.warn, div.tip, div.danger').each((_i, el) => {
     const tag = (el as AnyEl).tagName?.toLowerCase() ?? ''
     const text = $(el).text().trim()
 
@@ -101,7 +101,7 @@ export function parseModuleSections($: cheerio.CheerioAPI, moduleEl: cheerio.Che
       if (secNum) {
         flush()
         sectionOrder++
-        const title = text.replace(/^\d+\.\d+(?:\.\d+)?\s*/, '').trim() || text
+        const title = text.replace(/^\d+[a-z]?\.\d+(?:\.\d+)?\s*/i, '').trim() || text
         currentSection = { sectionId: secNum, sectionTitle: title, sectionOrder, content: '' }
         contentParts.push(text)
         return

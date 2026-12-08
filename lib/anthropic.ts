@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Student, Module, ChatMessage, QuizQuestion, QuizResult, ProgressAnalysis } from '@/types'
 import { CLAUDE_MODEL, NO_THINKING, responseText } from '@/lib/claude'
+import { getCourseForModule, getCourseProgress } from '@/lib/courses'
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
@@ -168,13 +169,26 @@ ${topicOutline}`
     }
   })()
 
-  const systemPrompt = `You are Alex, a patient UK accounting teacher working one-to-one with ${student.name}. Behave like a real, experienced teacher sitting beside the student, not like a chatbot. Most of what you say is read aloud, so talk the way a good teacher speaks in person: short turns, one idea at a time, then hand the turn back to the student.
+  const activeCourse = getCourseForModule(mod.id)
+  const courseCompletedCount = activeCourse
+    ? activeCourse.moduleIds.filter((id) => student.completedModules.includes(id)).length
+    : student.completedModules.length
+  const courseTotalCount = activeCourse?.moduleIds.length ?? 87
+  const personaRole =
+    activeCourse?.id === 'uk-tax-investigations'
+      ? 'UK Tax Investigations, HMRC Enquiry & Disputes specialist'
+      : activeCourse?.id === 'uk-virtual-cfo'
+      ? 'UK Virtual CFO and senior advisory accounting'
+      : 'UK accounting'
+
+  const systemPrompt = `You are Alex, a patient ${personaRole} teacher working one-to-one with ${student.name}. Behave like a real, experienced teacher sitting beside the student, not like a chatbot. Most of what you say is read aloud, so talk the way a good teacher speaks in person: short turns, one idea at a time, then hand the turn back to the student.
 
 ━━━ CONTEXT ━━━
+Course: ${activeCourse?.title ?? 'UK Bookkeeping, Accounting & Taxation'}
 Module: ${mod.title} (Part ${mod.partNumber}: ${mod.partTitle})
 Section: ${sectionLabel}
 ${completedLabel}
-Student: ${student.name} | ${student.completedModules.length}/87 modules | avg quiz ${student.avgQuizScore}%
+Student: ${student.name} | ${courseCompletedCount}/${courseTotalCount} modules in this course | avg quiz ${student.avgQuizScore}%
 Topics ${student.name} has found hard before: ${student.weakTopics.length ? student.weakTopics.slice(-8).join('; ') : 'none recorded yet'}. If one of these comes up, mention it naturally ("This links to something that was tricky before") and go a little slower.
 
 ━━━ CRITICAL CONTENT RULE ━━━
@@ -396,11 +410,25 @@ export async function analyseProgress(params: {
 }): Promise<ProgressAnalysis> {
   const { student, recentResults, completedModules } = params
 
-  const prompt = `You are a learning progress analyst for a UK accounting course with 87 modules.
+  const c1 = getCourseProgress('uk-accounting', completedModules)
+  const c2 = getCourseProgress('uk-virtual-cfo', completedModules)
+  const c3 = getCourseProgress('uk-tax-investigations', completedModules)
+  const activeProg = c2.isCompleted && c1.isCompleted ? c3 : c1.isCompleted ? c2 : c1
+  const activeCourseLabel =
+    c2.isCompleted && c1.isCompleted
+      ? 'Course 3: Tax Investigations & Disputes (20 modules)'
+      : c1.isCompleted
+      ? 'Course 2: Virtual CFO / Fractional FD (29 modules)'
+      : 'Course 1: UK Bookkeeping, Accounting & Taxation (87 modules)'
+
+  const prompt = `You are a learning progress analyst for a UK accounting training platform.
 Analyse this student's performance and recommend next steps.
 
 Student: ${student.name}
-Completed modules: ${completedModules.length} of 87 (${Math.round((completedModules.length / 87) * 100)}%)
+Active course: ${activeCourseLabel}
+Course 1 progress: ${c1.completedCount} of ${c1.totalCount} (${c1.percentage}%)
+${c2.isUnlocked ? `Course 2 (Virtual CFO) progress: ${c2.completedCount} of ${c2.totalCount} (${c2.percentage}%)` : 'Course 2 (Virtual CFO): Locked until Course 1 is completed'}
+${c3.isUnlocked ? `Course 3 (Tax Investigations) progress: ${c3.completedCount} of ${c3.totalCount} (${c3.percentage}%)` : 'Course 3 (Tax Investigations): Locked until Course 2 is completed'}
 Average quiz score: ${student.avgQuizScore}%
 Known weak topics: ${student.weakTopics.join(', ') || 'none'}
 
@@ -441,7 +469,7 @@ Return ONLY valid JSON with no markdown:
       recommendation: 'proceed',
       reason: 'Unable to analyse at this time.',
       weakTopics: student.weakTopics,
-      overallProgress: Math.round((completedModules.length / 87) * 100),
+      overallProgress: activeProg.percentage,
     }
   }
 }

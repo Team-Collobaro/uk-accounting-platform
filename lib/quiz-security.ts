@@ -2,7 +2,8 @@ import type { PublicQuizQuestion, QuizQuestion } from '@/types'
 
 export const QUIZ_PASS_PERCENTAGE = 70
 export const QUIZ_ATTEMPT_MINUTES = 45
-export const MODULE_ID_PATTERN = /^m(?:0[1-9]|[1-7][0-9]|8[0-7])$/
+// Supports Course 1 (m01–m87), Course 2 Virtual CFO (f1–f8, a1–a20 + a3a), and Course 3 Tax Investigations (b1–b20)
+export const MODULE_ID_PATTERN = /^(?:m(?:0[1-9]|[1-7][0-9]|8[0-7])|f[1-8]|a(?:3a|[1-9]|1[0-9]|20)|b(?:[1-9]|1[0-9]|20))$/
 
 function requireText(value: unknown, field: string, maxLength: number): string {
   if (typeof value !== 'string') throw new Error(`${field} must be text`)

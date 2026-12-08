@@ -1,10 +1,21 @@
 import { supabaseAdmin } from './supabase-server'
+import {
+  COURSE_BY_ID,
+  getCourseForCertificateTitle,
+  isCourseUnlocked,
+  type CourseId,
+} from './courses'
 import type { Student, Certificate } from '@/types'
 
-const TOTAL_MODULES = 87
 const PASS_THRESHOLD = 70
 
-export async function isEligible(studentId: string): Promise<boolean> {
+export async function isEligible(
+  studentId: string,
+  courseId: CourseId = 'uk-accounting'
+): Promise<boolean> {
+  const course = COURSE_BY_ID[courseId]
+  const requiredSet = new Set(course.moduleIds)
+
   const { data: progress, error: progressError } = await supabaseAdmin
     .from('module_progress')
     .select('module_id')
@@ -12,12 +23,20 @@ export async function isEligible(studentId: string): Promise<boolean> {
     .eq('status', 'completed')
 
   if (progressError) throw progressError
-  const completed = new Set(
+  const completedInCourse = new Set(
     (progress ?? [])
       .map((row: { module_id: string }) => row.module_id)
-      .filter((moduleId: string) => /^m(?:0[1-9]|[1-7][0-9]|8[0-7])$/.test(moduleId))
+      .filter((moduleId: string) => requiredSet.has(moduleId))
   )
-  if (completed.size < TOTAL_MODULES) return false
+  if (completedInCourse.size < course.moduleIds.length) return false
+
+  // Require completion of the full prerequisite course chain
+  if (course.prerequisiteCourseId) {
+    const allCompleted = new Set(
+      (progress ?? []).map((row: { module_id: string }) => row.module_id)
+    )
+    if (!isCourseUnlocked(courseId, allCompleted)) return false
+  }
 
   // Any qualifying final-module pass remains valid; a voluntary retake should
   // not erase an earlier pass.
@@ -25,7 +44,7 @@ export async function isEligible(studentId: string): Promise<boolean> {
     .from('quiz_results')
     .select('percentage, passed')
     .eq('student_id', studentId)
-    .eq('module_id', 'm87')
+    .eq('module_id', course.finalModuleId)
     .eq('passed', true)
     .gte('percentage', PASS_THRESHOLD)
     .order('completed_at', { ascending: false })
@@ -38,8 +57,10 @@ export async function isEligible(studentId: string): Promise<boolean> {
 
 export async function generateCertificate(
   student: Student,
-  finalScore: number
+  finalScore: number,
+  courseId: CourseId = 'uk-accounting'
 ): Promise<Certificate> {
+  const course = COURSE_BY_ID[courseId]
   const verificationCode = crypto.randomUUID()
   const verificationUrl =
     `${process.env.NEXT_PUBLIC_APP_URL}/verify/${verificationCode}`
@@ -49,7 +70,7 @@ export async function generateCertificate(
     .insert({
       student_id: student.id,
       student_name: student.name,
-      course_title: 'UK Bookkeeping, Accounting & Taxation',
+      course_title: course.certificateTitle,
       verification_code: verificationCode,
       verification_url: verificationUrl,
       final_score: finalScore,
@@ -87,6 +108,20 @@ function formatDate(iso: string): string {
 }
 
 export function getCertificateHTML(cert: Certificate): string {
+  const course = getCourseForCertificateTitle(cert.courseTitle)
+  const accentPrimary =
+    course.id === 'uk-tax-investigations'
+      ? '#134e4a'
+      : course.id === 'uk-virtual-cfo'
+      ? '#7c2d12'
+      : '#1e3a8a'
+  const accentSecondary =
+    course.id === 'uk-tax-investigations'
+      ? '#0f766e'
+      : course.id === 'uk-virtual-cfo'
+      ? '#b45309'
+      : '#1d4ed8'
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -112,8 +147,8 @@ export function getCertificateHTML(cert: Certificate): string {
       background: #fff;
       width: 800px;
       padding: 60px 80px;
-      border: 3px solid #1e3a8a;
-      box-shadow: 0 0 0 10px #f5f0e8, 0 0 0 13px #1e3a8a;
+      border: 3px solid ${accentPrimary};
+      box-shadow: 0 0 0 10px #f5f0e8, 0 0 0 13px ${accentPrimary};
       text-align: center;
       position: relative;
     }
@@ -122,7 +157,7 @@ export function getCertificateHTML(cert: Certificate): string {
       position: absolute;
       width: 60px;
       height: 60px;
-      border-color: #1d4ed8;
+      border-color: ${accentSecondary};
       border-style: solid;
     }
     .corner-tl { top: 12px; left: 12px; border-width: 3px 0 0 3px; }
@@ -130,16 +165,16 @@ export function getCertificateHTML(cert: Certificate): string {
     .corner-bl { bottom: 12px; left: 12px; border-width: 0 0 3px 3px; }
     .corner-br { bottom: 12px; right: 12px; border-width: 0 3px 3px 0; }
 
-    .logo { font-size: 13px; letter-spacing: 4px; text-transform: uppercase; color: #1e3a8a; margin-bottom: 24px; }
-    .divider { width: 80px; height: 2px; background: #1d4ed8; margin: 20px auto; }
-    .heading { font-family: 'Playfair Display', serif; font-size: 36px; color: #1e3a8a; margin-bottom: 8px; }
+    .logo { font-size: 13px; letter-spacing: 4px; text-transform: uppercase; color: ${accentPrimary}; margin-bottom: 24px; }
+    .divider { width: 80px; height: 2px; background: ${accentSecondary}; margin: 20px auto; }
+    .heading { font-family: 'Playfair Display', serif; font-size: 36px; color: ${accentPrimary}; margin-bottom: 8px; }
     .subtitle { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: #64748b; margin-bottom: 32px; }
     .certify-text { font-size: 15px; color: #475569; margin-bottom: 16px; }
-    .student-name { font-family: 'Playfair Display', serif; font-size: 48px; font-style: italic; color: #1e3a8a; margin: 8px 0 24px; }
+    .student-name { font-family: 'Playfair Display', serif; font-size: 48px; font-style: italic; color: ${accentPrimary}; margin: 8px 0 24px; }
     .course-title { font-size: 18px; font-weight: 600; color: #1e293b; margin-bottom: 4px; }
     .course-hours { font-size: 14px; color: #64748b; margin-bottom: 32px; }
     .score-date { font-size: 15px; color: #475569; margin-bottom: 40px; }
-    .score-date strong { color: #1e3a8a; }
+    .score-date strong { color: ${accentPrimary}; }
     .verify { font-size: 11px; color: #94a3b8; line-height: 1.6; border-top: 1px solid #e2e8f0; padding-top: 20px; margin-top: 20px; }
     .verify a { color: #3b82f6; text-decoration: none; }
   </style>
@@ -154,7 +189,7 @@ export function getCertificateHTML(cert: Certificate): string {
     <p class="logo">UK Accounting Pro</p>
     <div class="divider"></div>
     <h1 class="heading">Certificate of Completion</h1>
-    <p class="subtitle">150-Hour Professional Development Programme</p>
+    <p class="subtitle">${course.certificateSubtitle}</p>
 
     <p class="certify-text">This is to certify that</p>
     <p class="student-name">${cert.studentName}</p>
@@ -162,7 +197,7 @@ export function getCertificateHTML(cert: Certificate): string {
     <div class="divider"></div>
 
     <p class="course-title">${cert.courseTitle}</p>
-    <p class="course-hours">Comprehensive UK Bookkeeping, Accounting &amp; Taxation</p>
+    <p class="course-hours">${course.badge}</p>
 
     <p class="score-date">
       Completed on <strong>${formatDate(cert.completionDate)}</strong>

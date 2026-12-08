@@ -10,28 +10,13 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env.local') })
 
 import { chunkModuleBySections } from '../lib/courseParser'
 import { supabaseAdmin } from '../lib/supabase-server'
+import { COURSE_BY_ID, getPartForModule, type CourseId } from '../lib/courses'
 
-const PART_TITLES: Record<number, string> = {
-  1: 'Foundations', 2: 'Cloud Software Platforms', 3: 'VAT',
-  4: 'Payroll PAYE & CIS', 5: 'Year-End Accounts', 6: 'Corporation Tax',
-  7: 'Self Assessment', 8: 'Incorporation', 9: 'Cessation',
-  10: 'Structure Changes', 11: 'Specialist Tax', 12: 'Practice & Ethics',
-}
-
-function getPartNumber(moduleOrder: number): number {
-  if (moduleOrder <= 7)  return 1
-  if (moduleOrder <= 12) return 2
-  if (moduleOrder <= 20) return 3
-  if (moduleOrder <= 26) return 4
-  if (moduleOrder <= 34) return 5
-  if (moduleOrder <= 40) return 6
-  if (moduleOrder <= 48) return 7
-  if (moduleOrder <= 57) return 8
-  if (moduleOrder <= 66) return 9
-  if (moduleOrder <= 74) return 10
-  if (moduleOrder <= 82) return 11
-  return 12
-}
+const COURSE_HTML_FILES: Array<{ courseId: CourseId; file: string }> = [
+  { courseId: 'uk-accounting', file: 'UK_Master_Course 1-1 (1).html' },
+  { courseId: 'uk-virtual-cfo', file: 'UK_Advanced_VirtualCFO.html' },
+  { courseId: 'uk-tax-investigations', file: 'UK_Advanced_TaxInvestigations.html' },
+]
 
 function makeUUID(key: string): string {
   const h = crypto.createHash('sha256').update(key).digest('hex')
@@ -40,11 +25,7 @@ function makeUUID(key: string): string {
 
 async function main() {
   const start = Date.now()
-  console.log('Indexing UK Master Course by section…')
-
-  const htmlPath = path.resolve(process.cwd(), 'UK_Master_Course 1-1 (1).html')
-  const html = fs.readFileSync(htmlPath, 'utf-8')
-  const $ = cheerio.load(html)
+  console.log('Indexing UK Accounting, Virtual CFO & Tax Investigations Courses by section…')
 
   const allChunks: {
     id: string
@@ -58,40 +39,57 @@ async function main() {
     token_count: number
   }[] = []
 
-  // Process each module element (m01–m87)
-  $('[id]').each((_i, el) => {
-    const id = $(el).attr('id') ?? ''
-    if (!/^m(\d{2})$/.test(id)) return
-    const moduleNum = parseInt(id.replace('m', ''), 10)
-    const partNumber = getPartNumber(moduleNum)
-    const title = $(el).find('h1, h2, h3').first().text().trim() || id.toUpperCase()
-    const mod = { id, title, partNumber, partTitle: PART_TITLES[partNumber] ?? '', content: '', order: moduleNum }
-
-    const chunks = chunkModuleBySections($, $(el) as cheerio.Cheerio<CheerioEl>, mod, 600)
-
-    for (const chunk of chunks) {
-      allChunks.push({
-        id: makeUUID(chunk.id),
-        module_id: chunk.moduleId,
-        module_title: chunk.moduleTitle,
-        part_number: chunk.partNumber,
-        section_id: chunk.sectionId,
-        section_title: chunk.sectionTitle,
-        section_order: chunk.sectionOrder,
-        content: chunk.content,
-        token_count: chunk.tokenCount,
-      })
+  for (const { courseId, file } of COURSE_HTML_FILES) {
+    const htmlPath = path.resolve(process.cwd(), file)
+    if (!fs.existsSync(htmlPath)) {
+      console.warn(`Skipping ${courseId}: ${file} not found`)
+      continue
     }
 
-    console.log(`  ${id.toUpperCase()} — ${chunks.length} section chunks`)
-  })
+    const html = fs.readFileSync(htmlPath, 'utf-8')
+    const $ = cheerio.load(html)
+    const course = COURSE_BY_ID[courseId]
+    console.log(`\n── ${course.title} (${course.moduleIds.length} modules) ──`)
+
+    for (let idx = 0; idx < course.moduleIds.length; idx++) {
+      const id = course.moduleIds[idx]
+      const el = $(`#${id}`)
+      if (!el.length) {
+        console.warn(`  Missing #${id} in ${file}`)
+        continue
+      }
+
+      const part = getPartForModule(id)
+      const partNumber = part?.number ?? 1
+      const title = el.find('h1, h2, h3').first().text().trim() || id.toUpperCase()
+      const mod = { id, title, partNumber, partTitle: part?.title ?? '', content: '', order: idx + 1 }
+
+      const chunks = chunkModuleBySections($, el as cheerio.Cheerio<CheerioEl>, mod, 600)
+
+      for (const chunk of chunks) {
+        allChunks.push({
+          id: makeUUID(chunk.id),
+          module_id: chunk.moduleId,
+          module_title: chunk.moduleTitle,
+          part_number: chunk.partNumber,
+          section_id: chunk.sectionId,
+          section_title: chunk.sectionTitle,
+          section_order: chunk.sectionOrder,
+          content: chunk.content,
+          token_count: chunk.tokenCount,
+        })
+      }
+
+      console.log(`  ${id.toUpperCase().padEnd(4)} — ${chunks.length} section chunks`)
+    }
+  }
 
   console.log(`\nTotal chunks: ${allChunks.length}`)
 
   // Fetch existing IDs
   const { data: existing } = await supabaseAdmin.from('course_chunks').select('id')
   const existingIds = new Set((existing ?? []).map((r: { id: string }) => r.id))
-  const newChunks = allChunks.filter(c => !existingIds.has(c.id))
+  const newChunks = allChunks.filter((c) => !existingIds.has(c.id))
 
   if (newChunks.length === 0) {
     console.log('All chunks already indexed.')
@@ -111,4 +109,4 @@ async function main() {
   console.log(`\nDone in ${((Date.now()-start)/1000).toFixed(1)}s`)
 }
 
-main().catch(err => { console.error(err); process.exit(1) })
+main().catch((err) => { console.error(err); process.exit(1) })

@@ -2,47 +2,70 @@ import * as cheerio from 'cheerio'
 import * as fs from 'fs'
 import * as path from 'path'
 import { parseModuleSections } from './courseParser'
+import { getCourseForModule, getPartForModule, type CourseId } from './courses'
+import { getRawModule } from './courseCatalogData'
 
-const PART_TITLES: Record<number, string> = {
-  0: 'Front Matter', 1: 'Foundations', 2: 'Cloud Software Platforms',
-  3: 'VAT', 4: 'Payroll PAYE & CIS', 5: 'Year-End Accounts',
-  6: 'Corporation Tax', 7: 'Self Assessment', 8: 'Incorporation',
-  9: 'Cessation', 10: 'Structure Changes', 11: 'Specialist Tax',
-  12: 'Practice & Ethics', 13: 'Appendices',
+const HTML_FILES: Record<CourseId, string> = {
+  'uk-accounting': 'UK_Master_Course 1-1 (1).html',
+  'uk-virtual-cfo': 'UK_Advanced_VirtualCFO.html',
+  'uk-tax-investigations': 'UK_Advanced_TaxInvestigations.html',
 }
 
-function getPartNumber(n: number) {
-  if (n <= 7) return 1; if (n <= 12) return 2; if (n <= 20) return 3
-  if (n <= 26) return 4; if (n <= 34) return 5; if (n <= 40) return 6
-  if (n <= 48) return 7; if (n <= 57) return 8; if (n <= 66) return 9
-  if (n <= 74) return 10; if (n <= 82) return 11; return 12
-}
+// Singleton cache per course HTML file
+const _caches: Partial<Record<CourseId, cheerio.CheerioAPI>> = {}
 
-// Singleton — parsed once per process
-let _cache: cheerio.CheerioAPI | null = null
-
-function getCheerio(): cheerio.CheerioAPI {
-  if (_cache) return _cache
-  const htmlPath = path.resolve(process.cwd(), 'UK_Master_Course 1-1 (1).html')
+function getCheerioForCourse(courseId: CourseId): cheerio.CheerioAPI | null {
+  if (_caches[courseId]) return _caches[courseId]!
+  const htmlPath = path.resolve(process.cwd(), HTML_FILES[courseId])
+  if (!fs.existsSync(htmlPath)) return null
   const html = fs.readFileSync(htmlPath, 'utf-8')
-  _cache = cheerio.load(html)
-  return _cache
+  _caches[courseId] = cheerio.load(html)
+  return _caches[courseId]!
+}
+
+function getCheerioForModule(moduleId: string): cheerio.CheerioAPI | null {
+  const course = getCourseForModule(moduleId)
+  const courseId: CourseId = course?.id ?? 'uk-accounting'
+  return getCheerioForCourse(courseId)
+}
+
+/** Convert moduleId + sectionId (e.g. "a3a" + "s01" → "3a.1", "m05" + "s02" → "5.2") */
+function toDotNotationId(moduleId: string, sectionId: string): string {
+  const modPrefix = moduleId.replace(/^[a-z]+/i, '').replace(/^0+/, '')
+  const secIdx = parseInt(sectionId.replace(/\D/g, ''), 10)
+  if (!modPrefix || Number.isNaN(secIdx)) return ''
+  return `${modPrefix}.${secIdx}`
 }
 
 export interface ModuleMeta {
   module_title: string
   part_number: number
   part_title: string
+  course_id: CourseId
+  course_title: string
 }
 
 export function getModuleMeta(moduleId: string): ModuleMeta | null {
-  const $ = getCheerio()
-  const moduleEl = $(`#${moduleId}`)
-  if (!moduleEl.length) return null
-  const title = moduleEl.find('h1, h2, h3').first().text().trim() || moduleId.toUpperCase()
-  const num = parseInt(moduleId.replace(/\D/g, ''), 10) || 1
-  const partNumber = getPartNumber(num)
-  return { module_title: title, part_number: partNumber, part_title: PART_TITLES[partNumber] ?? `Part ${partNumber}` }
+  const course = getCourseForModule(moduleId)
+  const part = getPartForModule(moduleId)
+  const raw = getRawModule(moduleId)
+
+  const $ = getCheerioForModule(moduleId)
+  const moduleEl = $ ? $(`#${moduleId}`) : null
+  const htmlTitle = moduleEl?.length
+    ? moduleEl.find('h1, h2, h3').first().text().trim()
+    : ''
+
+  const title = raw?.title || htmlTitle || moduleId.toUpperCase()
+  if (!raw && !moduleEl?.length) return null
+
+  return {
+    module_title: title,
+    part_number: part?.number ?? 1,
+    part_title: part?.title ?? 'Part 1',
+    course_id: course?.id ?? 'uk-accounting',
+    course_title: course?.title ?? 'UK Bookkeeping, Accounting & Taxation',
+  }
 }
 
 export interface SectionMeta {
@@ -52,45 +75,61 @@ export interface SectionMeta {
 }
 
 export function getModuleSections(moduleId: string): SectionMeta[] {
-  const $ = getCheerio()
-  const moduleEl = $(`#${moduleId}`)
-  if (!moduleEl.length) return []
+  const $ = getCheerioForModule(moduleId)
+  const moduleEl = $ ? $(`#${moduleId}`) : null
+  if ($ && moduleEl?.length) {
+    const parsed = parseModuleSections($, moduleEl)
+    if (parsed.length > 0) {
+      return parsed.map((s) => ({
+        section_id: s.sectionId,
+        section_title: s.sectionTitle,
+        section_order: s.sectionOrder,
+      }))
+    }
+  }
 
-  const parsed = parseModuleSections($, moduleEl)
-  return parsed.map(s => ({
-    section_id: s.sectionId,
-    section_title: s.sectionTitle,
-    section_order: s.sectionOrder,
-  }))
+  const raw = getRawModule(moduleId)
+  if (raw?.sections?.length) {
+    return raw.sections
+      .filter((s) => s.title?.trim().toLowerCase() !== 'knowledge check')
+      .map((s, idx) => ({
+        section_id: s.id,
+        section_title: s.title,
+        section_order: idx + 1,
+      }))
+  }
+
+  return []
 }
 
 export function getSectionContent(moduleId: string, sectionId: string): string {
-  const num = parseInt(moduleId.replace(/\D/g, ''), 10)
-  const secIdx = parseInt(sectionId.replace(/\D/g, ''), 10)
-  const dotNotationId = (!isNaN(num) && !isNaN(secIdx)) ? `${num}.${secIdx}` : ''
+  const dotNotationId = toDotNotationId(moduleId, sectionId)
 
   // 1. Try Cheerio parse from HTML
-  const $ = getCheerio()
-  const moduleEl = $(`#${moduleId}`)
-  if (moduleEl.length) {
+  const $ = getCheerioForModule(moduleId)
+  const moduleEl = $ ? $(`#${moduleId}`) : null
+  if ($ && moduleEl?.length) {
     const parsed = parseModuleSections($, moduleEl)
-    const section = parsed.find(s => s.sectionId === sectionId || (dotNotationId && s.sectionId === dotNotationId))
+    const section = parsed.find(
+      (s) => s.sectionId.toLowerCase() === sectionId.toLowerCase()
+        || (dotNotationId && s.sectionId.toLowerCase() === dotNotationId.toLowerCase())
+    )
     if (section?.content && section.content.trim().length > 10) return section.content
   }
 
-  // 2. Fallback to courseDataRaw.json
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const courseDataRaw = require('./courseDataRaw.json') as Array<{ id: string; sections?: Array<{ id: string; title?: string; contentHtml?: string }> }>
-    const rawModule = courseDataRaw.find(m => m.id === moduleId)
-    if (rawModule?.sections) {
-      const rawSec = rawModule.sections.find(s => s.id === sectionId || (dotNotationId && s.title?.startsWith(dotNotationId)) || s.title?.includes(sectionId))
-      if (rawSec?.contentHtml) {
-        const text = rawSec.contentHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-        if (text) return text
-      }
+  // 2. Fallback to unified catalog JSON (courseDataRaw + virtualCfoDataRaw)
+  const rawModule = getRawModule(moduleId)
+  if (rawModule?.sections) {
+    const rawSec = rawModule.sections.find(
+      (s) => s.id === sectionId
+        || (dotNotationId && s.title?.toLowerCase().startsWith(dotNotationId.toLowerCase()))
+        || s.title?.includes(sectionId)
+    )
+    if (rawSec?.contentHtml) {
+      const text = rawSec.contentHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+      if (text) return text
     }
-  } catch {}
+  }
 
   return ''
 }
@@ -100,123 +139,140 @@ export interface TeachingPoint {
   content: string
 }
 
+const RICH_BLOCK_CLASS_RE =
+  /callout|example|warn|tip|danger|info|legal|journal|formula|scenario|case-study|script-block|playbook|model-sheet|commandments|audit-list|board-pack|cash-waterfall|dashboard-mock|hmrc-letter|doc-mock|timeline/
+
 // Extract ordered teaching points from a section — each point maps to a specific
 // content block in the HTML (paragraph, list, table, callout, sub-heading block).
 // These are the EXACT items Alex must teach, in order, from the course file.
 export function getSectionTeachingPoints(moduleId: string, sectionId: string): TeachingPoint[] {
-  const num = parseInt(moduleId.replace(/\D/g, ''), 10)
-  const secIdx = parseInt(sectionId.replace(/\D/g, ''), 10)
-  const dotNotationId = (!isNaN(num) && !isNaN(secIdx)) ? `${num}.${secIdx}` : ''
+  const dotNotationId = toDotNotationId(moduleId, sectionId)
+  const $ = getCheerioForModule(moduleId)
+  const moduleEl = $ ? $(`#${moduleId}`) : null
 
-  const $ = getCheerio()
-  const moduleEl = $(`#${moduleId}`)
-  if (!moduleEl.length) return []
+  if ($ && moduleEl?.length) {
+    const sections = parseModuleSections($, moduleEl)
+    const section = sections.find(
+      (s) => s.sectionId.toLowerCase() === sectionId.toLowerCase()
+        || (dotNotationId && s.sectionId.toLowerCase() === dotNotationId.toLowerCase())
+    )
 
-  const { parseModuleSections } = require('./courseParser') as typeof import('./courseParser')
-  const sections = parseModuleSections($, moduleEl)
-  const section = sections.find(s => s.sectionId === sectionId || (dotNotationId && s.sectionId === dotNotationId))
-  if (!section) return []
+    if (section) {
+      const points: TeachingPoint[] = []
+      let inSection = false
+      let sectionLevel = 0
+      let currentSubTitle = ''
+      let currentParts: string[] = []
 
-  // Re-parse this section's raw HTML for granular blocks
-  // Find the h2/h3 that starts this section, collect until next same-level heading
-  const points: TeachingPoint[] = []
-
-  let inSection = false
-  let sectionLevel = 0
-  let currentSubTitle = ''
-  let currentParts: string[] = []
-
-  const flush = (title: string, parts: string[]) => {
-    const text = parts.join(' ').replace(/\s+/g, ' ').trim()
-    if (text.length > 30) points.push({ title: title || 'Key concept', content: text })
-  }
-
-  moduleEl.find('h2, h3, h4, p, ul, ol, table, div').each((_i, el) => {
-    const tag = ((el as unknown as { tagName?: string }).tagName ?? '').toLowerCase()
-    const text = $(el).text().replace(/\s+/g, ' ').trim()
-
-    // Detect section start
-    if ((tag === 'h2' || tag === 'h3') && (text.startsWith(sectionId) || (dotNotationId && text.startsWith(dotNotationId)))) {
-      inSection = true
-      sectionLevel = tag === 'h2' ? 2 : 3
-      currentSubTitle = text.replace(/^\d+\.\d+(?:\.\d+)?\s*/, '').trim()
-      currentParts = []
-      return
-    }
-
-    // Detect section end (next same-or-higher heading)
-    if (inSection && (tag === 'h2' || tag === 'h3')) {
-      const level = tag === 'h2' ? 2 : 3
-      if (level <= sectionLevel) {
-        flush(currentSubTitle, currentParts)
-        inSection = false
-        return
+      const flush = (title: string, parts: string[]) => {
+        const text = parts.join(' ').replace(/\s+/g, ' ').trim()
+        if (text.length > 30) points.push({ title: title || 'Key concept', content: text })
       }
-      // Sub-heading within section — flush current and start new block
-      flush(currentSubTitle, currentParts)
-      currentSubTitle = text.replace(/^\d+\.\d+(?:\.\d+)?\s*/, '').trim()
-      currentParts = []
-      return
-    }
 
-    if (!inSection) return
+      const sectionIdLower = sectionId.toLowerCase()
+      const dotLower = dotNotationId.toLowerCase()
 
-    // h4 sub-headings — start a new block
-    if (tag === 'h4') {
-      flush(currentSubTitle, currentParts)
-      currentSubTitle = text.replace(/^\d+\.\d+(?:\.\d+)?\s*/, '').trim()
-      currentParts = []
-      return
-    }
+      moduleEl.find('h2, h3, h4, p, ul, ol, table, div').each((_i, el) => {
+        const tag = ((el as unknown as { tagName?: string }).tagName ?? '').toLowerCase()
+        const text = $(el).text().replace(/\s+/g, ' ').trim()
+        const textLower = text.toLowerCase()
 
-    // Tables — extract as structured text with heading row
-    if (tag === 'table') {
-      const rows: string[] = []
-      $(el).find('tr').each((_ri, row) => {
-        const cells = $(row).find('th, td').map((_ci, cell) => $(cell).text().trim()).get()
-        if (cells.some(c => c.length > 0)) rows.push(cells.join(' | '))
+        // Skip nested elements inside quiz-block or module-anim
+        if ($(el).closest('.quiz-block, .module-anim, details.storyboard').length > 0) return
+
+        // Detect section start
+        if (
+          (tag === 'h2' || tag === 'h3') &&
+          (textLower.startsWith(sectionIdLower) || (dotLower && textLower.startsWith(dotLower)))
+        ) {
+          inSection = true
+          sectionLevel = tag === 'h2' ? 2 : 3
+          currentSubTitle = text.replace(/^\d+[a-z]?\.\d+(?:\.\d+)?\s*/i, '').trim()
+          currentParts = []
+          return
+        }
+
+        // Detect section end (next same-or-higher heading)
+        if (inSection && (tag === 'h2' || tag === 'h3')) {
+          const level = tag === 'h2' ? 2 : 3
+          if (level <= sectionLevel) {
+            flush(currentSubTitle, currentParts)
+            inSection = false
+            return
+          }
+          flush(currentSubTitle, currentParts)
+          currentSubTitle = text.replace(/^\d+[a-z]?\.\d+(?:\.\d+)?\s*/i, '').trim()
+          currentParts = []
+          return
+        }
+
+        if (!inSection) return
+
+        if (tag === 'h4') {
+          flush(currentSubTitle, currentParts)
+          currentSubTitle = text.replace(/^\d+[a-z]?\.\d+(?:\.\d+)?\s*/i, '').trim()
+          currentParts = []
+          return
+        }
+
+        if (tag === 'table') {
+          const rows: string[] = []
+          $(el).find('tr').each((_ri, row) => {
+            const cells = $(row).find('th, td').map((_ci, cell) => $(cell).text().trim()).get()
+            if (cells.some((c) => c.length > 0)) rows.push(cells.join(' | '))
+          })
+          if (rows.length > 0) currentParts.push('TABLE: ' + rows.join(' /// '))
+          return
+        }
+
+        if (tag === 'ul' || tag === 'ol') {
+          const items = $(el).find('li').map((_li, item) => '• ' + $(item).text().trim()).get()
+          if (items.length > 0) currentParts.push(items.join(' '))
+          return
+        }
+
+        if (tag === 'div') {
+          const cls = $(el).attr('class') ?? ''
+          if (RICH_BLOCK_CLASS_RE.test(cls)) {
+            const divText = $(el).text().replace(/\s+/g, ' ').trim()
+            if (divText.length > 20) currentParts.push(divText)
+          }
+          return
+        }
+
+        if (tag === 'p' && text.length > 20) {
+          currentParts.push(text)
+        }
       })
-      if (rows.length > 0) currentParts.push('TABLE: ' + rows.join(' /// '))
-      return
-    }
 
-    // Lists — join as bullet items
-    if (tag === 'ul' || tag === 'ol') {
-      const items = $(el).find('li').map((_li, item) => '• ' + $(item).text().trim()).get()
-      if (items.length > 0) currentParts.push(items.join(' '))
-      return
-    }
+      if (inSection) flush(currentSubTitle, currentParts)
 
-    // Callout/tip/warn divs
-    if (tag === 'div') {
-      const cls = $(el).attr('class') ?? ''
-      if (/callout|example|warn|tip|danger|info|legal|journal|formula|scenario/.test(cls)) {
-        const divText = $(el).text().replace(/\s+/g, ' ').trim()
-        if (divText.length > 20) currentParts.push(divText)
+      if (points.length === 0 && section.content.length > 20) {
+        points.push({ title: section.sectionTitle, content: section.content })
       }
-      return
+
+      if (points.length > 0) return points
     }
-
-    // Regular paragraphs
-    if (tag === 'p' && text.length > 20) {
-      currentParts.push(text)
-    }
-  })
-
-  // Flush last block
-  if (inSection) flush(currentSubTitle, currentParts)
-
-  // If no blocks found (small section), create one point from full content
-  if (points.length === 0 && section.content.length > 20) {
-    points.push({ title: section.sectionTitle, content: section.content })
   }
 
-  return points
+  // Fallback: extract directly from raw catalog section HTML
+  const rawModule = getRawModule(moduleId)
+  const rawSec = rawModule?.sections?.find(
+    (s) => s.id === sectionId || (dotNotationId && s.title?.toLowerCase().startsWith(dotNotationId.toLowerCase()))
+  )
+  if (rawSec?.contentHtml) {
+    const content = rawSec.contentHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    if (content.length > 20) {
+      return [{ title: rawSec.title || 'Key concept', content }]
+    }
+  }
+
+  return []
 }
 
 // Legacy: returns just titles for backward compatibility
 export function getSectionSubTopics(moduleId: string, sectionId: string): string[] {
   const pts = getSectionTeachingPoints(moduleId, sectionId)
-  if (pts.length > 0) return pts.map(p => p.title)
+  if (pts.length > 0) return pts.map((p) => p.title)
   return []
 }
