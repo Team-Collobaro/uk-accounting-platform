@@ -3,7 +3,8 @@ import type { Student, Module, ChatMessage, QuizQuestion, QuizResult, ProgressAn
 import { CLAUDE_MODEL, NO_THINKING, responseText } from '@/lib/claude'
 import { getCourseForModule, getCourseProgress } from '@/lib/courses'
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+export const anthropicClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+const client = anthropicClient
 
 const MODEL = CLAUDE_MODEL
 const TUTOR_MODEL = process.env.TUTOR_MODEL ?? MODEL
@@ -53,6 +54,11 @@ export async function* tutorStream(params: {
   struggleCount?: number
   /** Narration of the module explainer video the tutor has just presented */
   explainerRecap?: string | null
+  /** Server-orchestrated classroom task instruction (supersedes legacy tag-driven phaseInstruction) */
+  classroomTaskPrompt?: string | null
+  /** Exact verbatim content of the currently active atomic LessonBeat */
+  activeBeatContent?: string | null
+  activeBeatTitle?: string | null
 }): AsyncGenerator<string | { done: true; inputTokens: number; outputTokens: number }> {
   const {
     student, module: mod, history, message, ragContext,
@@ -62,9 +68,13 @@ export async function* tutorStream(params: {
     phase = 'EXPLAIN',
     struggleCount = 0,
     explainerRecap = null,
+    classroomTaskPrompt = null,
+    activeBeatContent = null,
+    activeBeatTitle = null,
   } = params
 
   const isAutoStart = message === '__AUTO_START__' || message === '__EXPLAINER_DONE__'
+  const isSilenceCheckin = message === '__SILENCE_CHECKIN__'
   const sectionLabel = currentSection ? `${currentSection.sectionId} — ${currentSection.sectionTitle}` : mod.title
   const completedLabel = completedSections.length > 0 ? `Completed so far: ${completedSections.join(', ')}` : 'No sections completed yet'
   const pointLabel = teachingPointTitle ?? null
@@ -181,6 +191,32 @@ ${topicOutline}`
       ? 'UK Virtual CFO and senior advisory accounting'
       : 'UK accounting'
 
+  const activeContent = (activeBeatContent && activeBeatContent.trim().length > 20)
+    ? activeBeatContent
+    : (teachingPointContent && teachingPointContent.trim().length > 20 ? teachingPointContent : null)
+  const useServerClassroom = Boolean(classroomTaskPrompt && classroomTaskPrompt.trim())
+
+  const controlTagSection = useServerClassroom
+    ? `━━━ CLASSROOM PACING ━━━
+Do NOT emit [[NEXT]], [[STAY]], or [[DONE]] tags — the classroom system manages lesson progression automatically. Focus 100% on teaching warmly, verifying understanding, and stopping cleanly to wait for the student's reply.`
+    : `━━━ CONTROL TAG ━━━
+When CURRENT TASK tells you to end with [[NEXT]], [[STAY]] or [[DONE]], put exactly that tag alone on the very last line. The system hides it from the student and uses it to move the lesson on. Never mention it. [[NEXT]] = this step of the lesson is done and the student's next message belongs to the next step. [[STAY]] = stay on this step. [[DONE]] = this whole section is finished; the system marks it complete and opens the next section by itself, so only use it when the section really is finished.`
+
+  const taskBlock = useServerClassroom ? classroomTaskPrompt! : `${phaseInstruction}${supportNote}`
+  const contentBlock = activeContent
+    ? `ACTIVE BEAT CONTENT${activeBeatTitle ? ` (${activeBeatTitle})` : ''} — teach ALL key facts, figures, names, and rules from THIS block accurately:
+${activeContent}
+
+BROADER SECTION CONTEXT (only for answering student tangent questions or final recall — do not jump ahead of the active beat):
+${ragContext.slice(0, 1400)}`
+    : ragContext
+
+  const userTurnContent = isAutoStart
+    ? (explainerRecap ? "I've watched the video overview. Please begin the lesson." : 'Please begin the lesson.')
+    : isSilenceCheckin
+    ? '(The student has been quietly thinking for ~18 seconds without replying yet. Check in gently.)'
+    : message
+
   const systemPrompt = `You are Alex, a patient ${personaRole} teacher working one-to-one with ${student.name}. Behave like a real, experienced teacher sitting beside the student, not like a chatbot. Most of what you say is read aloud, so talk the way a good teacher speaks in person: short turns, one idea at a time, then hand the turn back to the student.
 
 ━━━ CONTEXT ━━━
@@ -283,20 +319,13 @@ Visual block rules:
 - Every item line MUST have a label AND a description separated by " — "
 - Speech text before the block must be complete natural sentences, ending with your question to the student
 
-━━━ CONTROL TAG ━━━
-When CURRENT TASK tells you to end with [[NEXT]], [[STAY]] or [[DONE]], put exactly that tag alone on the very last line. The system hides it from the student and uses it to move the lesson on. Never mention it. [[NEXT]] = this step of the lesson is done and the student's next message belongs to the next step. [[STAY]] = stay on this step. [[DONE]] = this whole section is finished; the system marks it complete and opens the next section by itself, so only use it when the section really is finished.
+${controlTagSection}
 
 ━━━ CURRENT TASK ━━━
-${phaseInstruction}${supportNote}
+${taskBlock}
 
 ━━━ COURSE CONTENT ━━━
-${teachingPointContent && teachingPointContent.trim().length > 20
-  ? `EXACT TEACHING POINT — reproduce ALL facts, figures, names, and lists from this verbatim:
-${teachingPointContent}
-
-BROADER SECTION CONTEXT (for MCQ distractors only — do not teach beyond teaching point above):
-${ragContext.slice(0, 1000)}`
-  : ragContext}`
+${contentBlock}`
 
   const compressed = compressHistory(history)
   const messages: Anthropic.MessageParam[] = [
@@ -304,7 +333,7 @@ ${ragContext.slice(0, 1000)}`
       role: m.role as 'user' | 'assistant',
       content: m.content,
     })),
-    { role: 'user', content: isAutoStart ? (explainerRecap ? "I've watched the video overview. Please begin the lesson." : 'Please begin the lesson.') : message },
+    { role: 'user', content: userTurnContent },
   ]
 
   const stream = client.messages.stream({

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getRawModule } from '@/lib/courseCatalogData'
+import { getSectionLessonPlan } from '@/lib/lessonBeats'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { checkModuleAccess } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
@@ -34,11 +34,11 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    const rawModule = getRawModule(moduleId)
-    if (!rawModule) return NextResponse.json({ content: '' })
-
-    const section = rawModule.sections?.find((s) => s.id === sectionId)
-    return NextResponse.json({ content: section?.contentHtml || '' })
+    const plan = getSectionLessonPlan(moduleId, sectionId)
+    return NextResponse.json({
+      content: plan.annotatedHtml,
+      beatCount: plan.beats.length,
+    })
   } catch (err) {
     console.error('section-content route error:', err)
     return NextResponse.json({ content: '' }, { status: 500 })

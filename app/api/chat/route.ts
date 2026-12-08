@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient, getStudent, saveSession, updateSession } from '@/lib/supabase-server'
+import { createServerSupabaseClient, getStudent, saveSession, updateSession, supabaseAdmin } from '@/lib/supabase-server'
 import { searchSimilar } from '@/lib/retrieval'
-import { tutorStream } from '@/lib/anthropic'
-import { logUsage } from '@/lib/costTracker'
-import { calculateCost } from '@/lib/costTracker'
+import { anthropicClient, tutorStream } from '@/lib/anthropic'
+import { logUsage, calculateCost } from '@/lib/costTracker'
 import type { ChatMessage } from '@/types'
 import { canAccessModule, previousModuleId } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
+import { getSectionLessonPlan } from '@/lib/lessonBeats'
+import {
+  buildClassroomTaskPrompt,
+  createInitialClassroomState,
+  evaluateStudentReply,
+  parseSavedClassroomState,
+  transitionClassroomState,
+  type ClassroomState,
+} from '@/lib/classroomEngine'
 import explainers from '@/lib/explainers.json'
 import sectionExplainers from '@/lib/section-explainers.json'
 import type { StoredExplainer } from '@/lib/explainer'
@@ -37,17 +45,23 @@ export async function POST(req: NextRequest) {
       partTitle?: string
       currentSection?: { sectionId: string; sectionTitle: string; sectionOrder: number }
       completedSections?: string[]
-      teachingPointIdx?: number
-      teachingPointTitle?: string | null
-      teachingPointContent?: string | null
-      totalTeachingPoints?: number
-      allTeachingPoints?: string[]
-      phase?: import('@/lib/anthropic').TeachingPhase
-      struggleCount?: number
       explainerIds?: string[]
+      /** Optional hint to reset a completed section for a fresh walkthrough */
+      resetSection?: boolean
     }
 
-    const { message, moduleId, sessionId, moduleTitle, partNumber, partTitle, currentSection, completedSections, teachingPointIdx, teachingPointTitle, teachingPointContent, totalTeachingPoints, allTeachingPoints, phase, struggleCount, explainerIds } = body
+    const {
+      message,
+      moduleId,
+      sessionId,
+      moduleTitle,
+      partNumber,
+      partTitle,
+      currentSection,
+      completedSections,
+      explainerIds,
+      resetSection,
+    } = body
 
     if (!message || !MODULE_ID_PATTERN.test(moduleId ?? '') || message.length > 8_000) {
       return NextResponse.json({ error: 'message and moduleId are required' }, { status: 400 })
@@ -59,10 +73,9 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Load student profile
     const student = await getStudent(user.id)
+    const studentFirstName = (student.name || 'Student').split(/\s+/)[0] || 'Student'
 
-    // Build a minimal module object from request params
     const mod = {
       id: moduleId,
       title: moduleTitle ?? moduleId,
@@ -72,69 +85,70 @@ export async function POST(req: NextRequest) {
       order: 0,
     }
 
-    // RAG — HTML course file is the single source of truth
-    // Teaching point content (exact block from HTML) is used when available — it IS the content to teach
-    // The tutor just presented the explainer video(s); open the lesson from what they covered.
-    // Only this module's videos count, whatever the client sends.
     const afterExplainer = message === '__EXPLAINER_DONE__'
     const isAutoStart = message === '__AUTO_START__' || afterExplainer
+    const isSilenceCheckin = message === '__SILENCE_CHECKIN__'
+    const isSystemTrigger = isAutoStart || isSilenceCheckin
+
     const presented = (Array.isArray(explainerIds) && explainerIds.length ? explainerIds : [moduleId])
       .filter((id): id is string => typeof id === 'string' && (id === moduleId || id.startsWith(`${moduleId}/`)))
       .slice(0, 3)
     const explainerRecap = afterExplainer
       ? (presented.map(videoNarration).filter(Boolean).join(' ') || null)
       : null
-    let ragContext = ''
-    const { getModuleSections, getSectionContent } = await import('@/lib/courseHtml')
 
-    if (teachingPointContent && teachingPointContent.trim().length > 20) {
-      // Exact content block for this teaching point from the HTML — use as primary context
-      // Also include the full section content so MCQ questions can draw on broader context
-      const sectionCtx = currentSection?.sectionId
-        ? getSectionContent(moduleId, currentSection.sectionId)
-        : ''
-      ragContext = `TEACHING POINT CONTENT (teach THIS exactly):\n${teachingPointContent}\n\nFULL SECTION CONTEXT (for MCQ options and broader understanding):\n${sectionCtx.slice(0, 1500)}`
-    } else if (currentSection?.sectionId) {
-      ragContext = getSectionContent(moduleId, currentSection.sectionId)
-    } else if (isAutoStart) {
-      const sections = getModuleSections(moduleId)
-      if (sections.length > 0) {
-        ragContext = getSectionContent(moduleId, sections[0].section_id)
-      }
-    } else {
-      if (currentSection?.sectionId) {
-        ragContext = getSectionContent(moduleId, currentSection.sectionId)
-      }
+    // 1. Decompose active section into atomic teaching beats (single source of truth from HTML)
+    const sectionId = currentSection?.sectionId ?? ''
+    const sectionTitle = currentSection?.sectionTitle ?? mod.title
+    const plan = sectionId ? getSectionLessonPlan(moduleId, sectionId) : { beats: [], annotatedHtml: '' }
+    const beats = plan.beats
+
+    // 2. Load server-owned ClassroomState from Supabase section_progress
+    let classroomState: ClassroomState = createInitialClassroomState(beats.length)
+    if (sectionId && !resetSection) {
       try {
-        const searchChunks = await searchSimilar(message, moduleId, 2)
-        if (searchChunks.length > 0) {
-          const extra = searchChunks.map((c: { content: string }) => c.content).join('\n\n---\n\n')
-          ragContext = ragContext ? `${ragContext}\n\n---\n\n${extra}` : extra
+        const { data: secRow } = await supabaseAdmin
+          .from('section_progress')
+          .select('teaching_points')
+          .eq('student_id', user.id)
+          .eq('module_id', moduleId)
+          .eq('section_id', sectionId)
+          .maybeSingle()
+
+        const parsed = parseSavedClassroomState(secRow?.teaching_points, beats.length)
+        if (parsed) {
+          // If student opens a previously completed section cleanly via auto-start, begin a fresh review pass
+          if (parsed.phase === 'COMPLETE' && isAutoStart) {
+            classroomState = createInitialClassroomState(beats.length)
+          } else {
+            classroomState = parsed
+          }
         }
-      } catch { /* DB unavailable */ }
+      } catch {
+        // Fall back to fresh ClassroomState
+      }
     }
 
-    if (!ragContext) {
-      const sections = getModuleSections(moduleId)
-      if (sections.length > 0) ragContext = getSectionContent(moduleId, sections[0].section_id)
-    }
-
-    // Get or create session, load history
-    let currentSessionId = sessionId
+    // 3. Get or create tutor_sessions row, load recent history
+    let currentSessionId = sessionId || classroomState.sessionId || undefined
     let history: ChatMessage[] = []
 
     if (currentSessionId) {
-      const { data: sessionData } = await supabase
+      const { data: sessionData } = await supabaseAdmin
         .from('tutor_sessions')
         .select('messages')
         .eq('id', currentSessionId)
         .eq('student_id', user.id)
-        .single()
+        .maybeSingle()
 
-      if (sessionData) {
+      if (sessionData?.messages && Array.isArray(sessionData.messages)) {
         history = (sessionData.messages as ChatMessage[]).slice(-20)
+      } else {
+        currentSessionId = undefined
       }
-    } else {
+    }
+
+    if (!currentSessionId) {
       const session = await saveSession({
         studentId: user.id,
         moduleId,
@@ -145,49 +159,173 @@ export async function POST(req: NextRequest) {
       currentSessionId = session.id
     }
 
-    // Stream response back to client
+    // 4. Evaluate student reply with Structured Answer Judge (before generating Alex's spoken response)
+    const lastTutorMessage = [...history].reverse().find((m) => m.role === 'assistant')?.content ?? ''
+    const beatBeforeTurn = beats.length > 0 ? beats[Math.min(classroomState.beatIdx, beats.length - 1)] : null
+
+    let judgeInputTokens = 0
+    let judgeOutputTokens = 0
+    let evaluation = null
+
+    if (!isSystemTrigger && beats.length > 0) {
+      evaluation = await evaluateStudentReply({
+        client: anthropicClient,
+        studentMessage: message,
+        lastTutorMessage,
+        activeBeat: classroomState.phase === 'WRAP_RECALL' ? null : beatBeforeTurn,
+        allBeats: beats,
+        phase: classroomState.phase,
+      })
+      judgeInputTokens = evaluation.inputTokens ?? 0
+      judgeOutputTokens = evaluation.outputTokens ?? 0
+    }
+
+    // 5. Run deterministic classroom state transition (server owns phase, beat mastery & hard answer gate)
+    const transition = transitionClassroomState({
+      state: classroomState,
+      beats,
+      message,
+      evaluation,
+    })
+
+    const persistedState: ClassroomState = {
+      ...transition.nextState,
+      sessionId: currentSessionId,
+    }
+
+    const sectionLabel = currentSection ? `${currentSection.sectionId} — ${currentSection.sectionTitle}` : mod.title
+    const classroomTaskPrompt = beats.length > 0
+      ? buildClassroomTaskPrompt({
+          studentFirstName,
+          sectionLabel,
+          transition,
+          allBeats: beats,
+          explainerRecap,
+        })
+      : null
+
+    // 6. Build grounded broader section context (HTML source of truth + FTS fallback)
+    const { getModuleSections, getSectionContent } = await import('@/lib/courseHtml')
+    let ragContext = sectionId ? getSectionContent(moduleId, sectionId) : ''
+
+    if (!ragContext) {
+      const sections = getModuleSections(moduleId)
+      if (sections.length > 0) ragContext = getSectionContent(moduleId, sections[0].section_id)
+    }
+
+    // On student tangent questions, augment broader context with Postgres FTS chunks within this module
+    if (evaluation?.intent === 'question') {
+      try {
+        const searchChunks = await searchSimilar(message, moduleId, 2)
+        if (searchChunks.length > 0) {
+          const extra = searchChunks.map((c: { content: string }) => c.content).join('\n\n---\n\n')
+          ragContext = ragContext ? `${ragContext}\n\n---\n\n${extra}` : extra
+        }
+      } catch { /* DB unavailable */ }
+    }
+
+    // Persist classroom state right away so even an interrupted stream keeps accurate state
+    if (sectionId) {
+      try {
+        await supabaseAdmin
+          .from('section_progress')
+          .upsert(
+            {
+              student_id: user.id,
+              module_id: moduleId,
+              section_id: sectionId,
+              section_title: sectionTitle,
+              status: transition.sectionComplete ? 'completed' : 'in_progress',
+              ...(transition.sectionComplete ? { completed_at: new Date().toISOString() } : {}),
+              teaching_point_idx: persistedState.beatIdx,
+              teaching_points: persistedState,
+            },
+            { onConflict: 'student_id,module_id,section_id' }
+          )
+      } catch (persistErr) {
+        console.error('Failed to persist classroom state:', persistErr)
+      }
+    }
+
+    // 7. Stream SSE response back to client (emit classroomState FIRST so whiteboard highlights immediately!)
     const encoder = new TextEncoder()
-    let inputTokens = 0
-    let outputTokens = 0
+    let streamInputTokens = 0
+    let streamOutputTokens = 0
     let fullResponse = ''
 
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          for await (const chunk of tutorStream({ student, module: mod, history, message, ragContext, currentSection, completedSections, teachingPointIdx, teachingPointTitle, teachingPointContent, totalTeachingPoints, allTeachingPoints, phase, struggleCount, explainerRecap })) {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({
+                classroomState: persistedState,
+                directive: transition.directive,
+                activeBeatIdx: transition.activeBeat?.index ?? null,
+                sectionComplete: transition.sectionComplete,
+              })}\n\n`
+            )
+          )
+
+          for await (const chunk of tutorStream({
+            student,
+            module: mod,
+            history,
+            message,
+            ragContext,
+            currentSection,
+            completedSections,
+            teachingPointIdx: persistedState.beatIdx,
+            teachingPointTitle: transition.activeBeat?.title ?? null,
+            teachingPointContent: transition.activeBeat?.content ?? null,
+            totalTeachingPoints: beats.length,
+            allTeachingPoints: beats.map((b) => b.title),
+            struggleCount: persistedState.struggleCount,
+            explainerRecap,
+            classroomTaskPrompt,
+            activeBeatContent: transition.activeBeat?.content ?? null,
+            activeBeatTitle: transition.activeBeat?.title ?? null,
+          })) {
             if (typeof chunk === 'string') {
               fullResponse += chunk
               controller.enqueue(encoder.encode(`data: ${JSON.stringify({ token: chunk })}\n\n`))
             } else if (chunk.done) {
-              inputTokens = chunk.inputTokens
-              outputTokens = chunk.outputTokens
+              streamInputTokens = chunk.inputTokens
+              streamOutputTokens = chunk.outputTokens
             }
           }
 
-          // Persist updated session — no user message stored for auto-start
+          const totalInputTokens = judgeInputTokens + streamInputTokens
+          const totalOutputTokens = judgeOutputTokens + streamOutputTokens
+
+          // Persist updated session — do not store internal synthetic trigger strings as user chat bubbles
           const assistantMsg: ChatMessage = {
             role: 'assistant',
             content: fullResponse,
             timestamp: new Date().toISOString(),
-            tokenCount: outputTokens,
+            tokenCount: streamOutputTokens,
           }
-          const updatedMessages = isAutoStart
+          const updatedMessages = isSystemTrigger
             ? [...history, assistantMsg]
             : [...history, { role: 'user' as const, content: message, timestamp: new Date().toISOString() }, assistantMsg]
-          const totalTokens = inputTokens + outputTokens
-          const cost = calculateCost(inputTokens, outputTokens)
+          const totalTokens = totalInputTokens + totalOutputTokens
+          const cost = calculateCost(totalInputTokens, totalOutputTokens)
 
           await updateSession(currentSessionId!, updatedMessages, totalTokens, cost)
-          await logUsage(user.id, currentSessionId!, inputTokens, outputTokens)
+          await logUsage(user.id, currentSessionId!, totalInputTokens, totalOutputTokens)
 
           controller.enqueue(
             encoder.encode(
-              `data: ${JSON.stringify({ done: true, sessionId: currentSessionId })}\n\n`
+              `data: ${JSON.stringify({
+                done: true,
+                sessionId: currentSessionId,
+                classroomState: persistedState,
+                sectionComplete: transition.sectionComplete,
+              })}\n\n`
             )
           )
           controller.close()
         } catch (err) {
-          // Full detail stays in the server log; the student gets a short code, never the upstream message
           console.error('/api/chat stream error:', err)
           const status = (err as { status?: number })?.status
           const text = err instanceof Error ? err.message : ''
