@@ -6,7 +6,8 @@ import { startLocalTts } from '@/lib/localTts'
 import { startOutputClock } from '@/lib/lipSync'
 
 interface ModuleCountdownProps {
-  moduleNumber: number
+  moduleNumber: number | string
+  moduleLabel?: string
   moduleTitle: string
   onComplete: (info: { skipped: boolean }) => void
 }
@@ -55,6 +56,7 @@ const EASE_CALM: [number, number, number, number] = [0.22, 1, 0.36, 1]
 
 export default function ModuleCountdown({
   moduleNumber,
+  moduleLabel,
   moduleTitle,
   onComplete,
 }: ModuleCountdownProps) {
@@ -191,7 +193,7 @@ export default function ModuleCountdown({
 
         {/* Quiet top module caption */}
         <p className="module-countdown-kicker">
-          Module {moduleNumber}
+          {moduleLabel ?? `Module ${moduleNumber}`}
           {moduleTitle ? ` · ${moduleTitle}` : ''}
         </p>
 

@@ -1,7 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import type { PublicQuizQuestion } from '@/types'
+import { COURSE_BY_ID, type CourseId } from '@/lib/courses'
 import ExamTools from '@/components/ExamTools'
 import './SecureQuiz.css'
 
@@ -10,6 +12,9 @@ interface QuizResult {
   total: number
   percentage: number
   passed: boolean
+  certificateEarned?: boolean
+  certificateCourseTitle?: string | null
+  unlockedCourseId?: CourseId | null
   explanations: Record<string, { correct: string; explanation: string; userAnswer: string }>
 }
 
@@ -92,6 +97,66 @@ export default function SecureQuiz({ moduleId, moduleTitle, alreadyPassed, onPas
             <p className="secure-quiz-copy">
               You answered {result.score} of {result.total} questions correctly. A score of 70% is required.
             </p>
+            {(result.certificateEarned || result.unlockedCourseId) && (
+              <div
+                style={{
+                  margin: '16px auto 20px',
+                  maxWidth: 540,
+                  padding: '16px 20px',
+                  borderRadius: 12,
+                  background: 'linear-gradient(135deg, rgba(212,165,55,0.16), rgba(217,119,87,0.14))',
+                  border: '1px solid rgba(212,165,55,0.45)',
+                  textAlign: 'left',
+                }}
+              >
+                {result.certificateEarned && (
+                  <p style={{ margin: '0 0 8px', fontWeight: 700, fontSize: 14, color: 'var(--accent)' }}>
+                    🏆 Certificate Unlocked: {result.certificateCourseTitle}
+                  </p>
+                )}
+                {result.unlockedCourseId && (
+                  <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.5, color: 'var(--text-primary)' }}>
+                    Congratulations! You have unlocked Course {COURSE_BY_ID[result.unlockedCourseId].order}: <strong>{COURSE_BY_ID[result.unlockedCourseId].title}</strong>.
+                  </p>
+                )}
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {result.certificateEarned && (
+                    <Link
+                      href="/certificate"
+                      style={{
+                        display: 'inline-block',
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        background: 'var(--accent)',
+                        color: '#091820',
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      View Certificate →
+                    </Link>
+                  )}
+                  {result.unlockedCourseId && (
+                    <Link
+                      href={`/course/${COURSE_BY_ID[result.unlockedCourseId].firstModuleId}`}
+                      style={{
+                        display: 'inline-block',
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        background: result.unlockedCourseId === 'uk-tax-investigations' ? '#0f766e' : '#c25934',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      Start {COURSE_BY_ID[result.unlockedCourseId].shortTitle} →
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="secure-quiz-review">
               {questions.map((question) => {
                 const explanation = result.explanations[question.id]

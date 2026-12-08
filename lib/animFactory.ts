@@ -225,7 +225,7 @@ export function initAnimFactory() {
         if(sceneTag) sceneTag.innerHTML = 'SCENE ' + (i + 1) + ' &middot; ' + s.name;
         if(voTag) voTag.innerHTML = '&#127908; SCENE ' + (i + 1);
         if(voText) voText.textContent = s.narration;
-        if(counter) counter.textContent = 'SCENE ' + (i + 1) + ' OF ' + scenes.length + ' &middot; CLICK DOTS TO JUMP &middot; OR USE PREV / NEXT';
+        if(counter) counter.textContent = 'SCENE ' + (i + 1) + ' OF ' + scenes.length + ' · CLICK DOTS TO JUMP · OR USE PREV / NEXT';
         updateDots(i);
         if(prevBtn) prevBtn.disabled = (i === 0);
         if(nextBtn) nextBtn.disabled = (i === scenes.length - 1);
@@ -352,6 +352,15 @@ export function initAnimFactory() {
       hideAll();
       current = 0;
       showScene(0, false);
+
+      return function cleanup() {
+        isPlaying = false;
+        if (stepTimer) {
+          clearInterval(stepTimer);
+          stepTimer = null;
+        }
+        cancelSpeech();
+      };
     }
 
     return { create: create };

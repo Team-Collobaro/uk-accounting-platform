@@ -13,13 +13,27 @@ interface SectionMeta {
 }
 
 interface ModuleData {
+  courseId?: string
+  courseTitle?: string
+  partBadge?: string
+  partNumber?: number
+  partTitle?: string
   module_title: string
   meta: string
   learningObjHtml: string
   hookHtml?: string
   hookText?: string
+  animHtml?: string
+  animPrefix?: string | null
+  animScenes?: AnimSceneSpec[] | null
   explainer?: ExplainerScene[] | null
   sections: SectionMeta[]
+}
+
+interface CourseLockInfo {
+  requiredCourseId?: string
+  requiredCourseTitle: string
+  nextRequiredModule: string
 }
 
 interface MobileIncident {
@@ -42,7 +56,18 @@ import MobileDeviceStatus from '@/components/MobileDeviceStatus'
 import VoiceAssistantSidebar from '@/components/VoiceAssistantSidebar'
 import ModuleCountdown from '@/components/ModuleCountdown'
 import ModuleExplainer from '@/components/ModuleExplainer'
+import HtmlAnimExplainer from '@/components/HtmlAnimExplainer'
 import type { ExplainerScene } from '@/lib/explainer'
+import type { AnimSceneSpec } from '@/lib/courseCatalogData'
+import {
+  COURSE_BY_ID,
+  getCourseForModule,
+  getModuleBadgeLabel,
+  getModuleCode,
+  getModuleDisplayNumber,
+  getNextModuleId,
+  isValidCourseId,
+} from '@/lib/courses'
 import { sectionVideoId, SECTION_COMPLETE_EVENT } from '@/lib/tutorPresenter'
 import SecureQuiz from '@/components/SecureQuiz'
 import { useProctoringConfig } from '@/lib/proctoringConfig'
@@ -63,6 +88,7 @@ export default function CourseLessonPage() {
   const [contentHtml, setContentHtml] = useState('')
   const [quizPassed, setQuizPassed] = useState(false)
   const [lockedByModule, setLockedByModule] = useState<string | null>(null)
+  const [courseLockInfo, setCourseLockInfo] = useState<CourseLockInfo | null>(null)
   const [countdownDoneModuleId, setCountdownDoneModuleId] = useState<string | null>(null)
 
   const [isViolatingProctoring, setIsViolatingProctoring] = useState(false)
@@ -387,11 +413,21 @@ export default function CourseLessonPage() {
     setLoading(true)
     setModuleData(null)
     setLockedByModule(null)
+    setCourseLockInfo(null)
     fetch(`/api/sections?moduleId=${moduleId}`)
       .then(async (res) => ({ ok: res.ok, status: res.status, data: await res.json() }))
       .then(({ ok, status, data }) => {
         if (!ok) {
-          if (status === 403) setLockedByModule(data.prerequisite ?? 'the previous module')
+          if (status === 403) {
+            if (data.courseLocked && data.requiredCourseTitle) {
+              setCourseLockInfo({
+                requiredCourseId: data.requiredCourseId,
+                requiredCourseTitle: data.requiredCourseTitle,
+                nextRequiredModule: data.nextRequiredModule ?? 'm01',
+              })
+            }
+            setLockedByModule(data.prerequisite ?? 'the previous module')
+          }
           setLoading(false)
           return
         }
@@ -414,7 +450,16 @@ export default function CourseLessonPage() {
       const res = await fetch(`/api/section-content?moduleId=${mId}&sectionId=${sId}`)
       const data = await res.json()
       if (!res.ok) {
-        if (res.status === 403) setLockedByModule(data.prerequisite ?? 'the previous module')
+        if (res.status === 403) {
+          if (data.courseLocked && data.requiredCourseTitle) {
+            setCourseLockInfo({
+              requiredCourseId: data.requiredCourseId,
+              requiredCourseTitle: data.requiredCourseTitle,
+              nextRequiredModule: data.nextRequiredModule ?? 'm01',
+            })
+          }
+          setLockedByModule(data.prerequisite ?? 'the previous module')
+        }
         throw new Error(data.error || 'Unable to load section')
       }
       setContentHtml(data.content || '<p>No content available.</p>')
@@ -444,12 +489,17 @@ export default function CourseLessonPage() {
       loadSectionContent(moduleId, moduleData!.sections[newIdx].section_id)
       window.scrollTo(0, 0)
     } else {
-      const currentModuleNum = parseInt(moduleId.replace(/\D/g, ''), 10)
-      if (currentModuleNum < 87) {
-        const nextModuleId = `m${String(currentModuleNum + 1).padStart(2, '0')}`
-        router.push(`/course/${nextModuleId}`)
+      const nextMod = getNextModuleId(moduleId)
+      if (nextMod) {
+        router.push(`/course/${nextMod}`)
+      } else if (moduleId === 'm87') {
+        // Course 1 complete — Course 2 (Virtual CFO) is now unlocked
+        router.push('/courses?unlocked=uk-virtual-cfo')
+      } else if (moduleId === 'a20') {
+        // Course 2 complete — Course 3 (Tax Investigations & Disputes) is now unlocked
+        router.push('/courses?unlocked=uk-tax-investigations')
       } else {
-        router.push('/courses')
+        router.push('/certificate')
       }
     }
   }
@@ -520,21 +570,41 @@ export default function CourseLessonPage() {
   }, [contentHtml])
 
   if (lockedByModule) {
+    const lockedCode = getModuleCode(lockedByModule)
+    const nextReqCode = courseLockInfo ? getModuleCode(courseLockInfo.nextRequiredModule) : lockedCode
+    const targetCourse = getCourseForModule(moduleId)
+    const requiredCourse =
+      courseLockInfo?.requiredCourseId && isValidCourseId(courseLockInfo.requiredCourseId)
+        ? COURSE_BY_ID[courseLockInfo.requiredCourseId]
+        : null
     return (
       <div style={{ minHeight: '70vh', display: 'grid', placeItems: 'center', padding: 24 }}>
-        <div style={{ maxWidth: 520, textAlign: 'center', padding: 32, border: '1px solid var(--line-soft)', borderRadius: 14, background: 'var(--bg-alt)' }}>
+        <div style={{ maxWidth: 540, textAlign: 'center', padding: 32, border: '1px solid var(--line-soft)', borderRadius: 16, background: 'var(--bg-alt)' }}>
           <div style={{ fontSize: 34, marginBottom: 12 }} aria-hidden="true">🔒</div>
-          <h1 style={{ margin: '0 0 10px', color: 'var(--ink)' }}>Module locked</h1>
+          <h1 style={{ margin: '0 0 10px', color: 'var(--ink)' }}>
+            {courseLockInfo ? 'Course locked' : 'Module locked'}
+          </h1>
           <p style={{ color: 'var(--ink-soft)', lineHeight: 1.6 }}>
-            Pass the {lockedByModule.toUpperCase()} knowledge check with 70% or more before opening this module.
+            {courseLockInfo
+              ? `Complete all ${requiredCourse?.moduleIds.length ?? 87} modules of ${courseLockInfo.requiredCourseTitle} before starting ${targetCourse?.shortTitle ?? 'this course'}.`
+              : `Pass the ${lockedCode} knowledge check with 70% or more before opening this module.`}
           </p>
-          <button
-            type="button"
-            onClick={() => router.push(`/course/${lockedByModule}`)}
-            style={{ marginTop: 14, border: 0, borderRadius: 8, padding: '11px 18px', background: 'var(--accent-2)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}
-          >
-            Go to {lockedByModule.toUpperCase()}
-          </button>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 18 }}>
+            <button
+              type="button"
+              onClick={() => router.push(`/course/${courseLockInfo ? courseLockInfo.nextRequiredModule : lockedByModule}`)}
+              style={{ border: 0, borderRadius: 8, padding: '11px 18px', background: 'var(--accent-2)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}
+            >
+              {courseLockInfo ? `Continue Course ${requiredCourse?.order ?? 1} (${nextReqCode})` : `Go to ${lockedCode}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push('/courses')}
+              style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '11px 18px', background: 'transparent', color: 'var(--ink)', fontWeight: 700, cursor: 'pointer' }}
+            >
+              View Courses
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -544,17 +614,18 @@ export default function CourseLessonPage() {
     return <div style={{ padding: 40, textAlign: 'center' }}>Module content not found.</div>
   }
 
-  const moduleNumberStr = moduleId.replace(/\D/g, '') || '1'
-  const moduleNumber = parseInt(moduleNumberStr, 10)
+  const moduleCode = getModuleCode(moduleId)
+  const moduleBadgeLabel = getModuleBadgeLabel(moduleId)
+  const moduleDisplayNumber = getModuleDisplayNumber(moduleId)
 
-  // Extract Part name from meta or default
+  // Extract Part name from structured API metadata or fallback to meta text
   const partNameMatch = moduleData?.meta.match(/Part (\d+) of \d+/)
-  const partName = partNameMatch ? `Part ${partNameMatch[1]}` : 'Part'
-  const partNumber = partNameMatch ? parseInt(partNameMatch[1], 10) : 1
-  const partTitle = moduleData?.meta.match(/Part \d+ · ([^·]+)/)?.[1]?.trim() ?? ''
+  const partName = moduleData?.partBadge ?? (partNameMatch ? `Part ${partNameMatch[1]}` : 'Part')
+  const partNumber = moduleData?.partNumber ?? (partNameMatch ? parseInt(partNameMatch[1], 10) : 1)
+  const partTitle = moduleData?.partTitle || (moduleData?.meta.match(/Part \d+ · ([^·]+)/)?.[1]?.trim() ?? '')
 
-  // "23.2" from "23.2 Worker categories"
-  const sectionNumber = currentSection?.section_title.match(/^\d+\.\d+/)?.[0] ?? null
+  // "23.2" from "23.2 Worker categories" or "3a.1" from "3a.1 The honest framing"
+  const sectionNumber = currentSection?.section_title.match(/^\d+[a-z]?\.\d+/i)?.[0] ?? null
   // Explainer videos the tutor presents when this section opens, in order
   const lessonVideos = [
     ...(currentIdx === 0 && moduleData?.explainer?.length ? [moduleId] : []),
@@ -579,7 +650,8 @@ export default function CourseLessonPage() {
       {showModuleCountdown && moduleData && (
         <ModuleCountdown
           key={moduleId}
-          moduleNumber={moduleNumber}
+          moduleNumber={moduleDisplayNumber}
+          moduleLabel={moduleBadgeLabel}
           moduleTitle={moduleData.module_title}
           onComplete={() => setCountdownDoneModuleId(moduleId)}
         />
@@ -636,7 +708,7 @@ export default function CourseLessonPage() {
         <div id="topbar-breadcrumb" style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 12.5, color: 'var(--ink-faint)', letterSpacing: '0.02em' }}>
           <span style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.12em', marginRight: 8 }}>{partName}</span>
           <span style={{ color: 'var(--line)' }}>›</span>
-          <strong style={{ color: 'var(--ink)', marginLeft: 8 }}>M{moduleNumber} · {moduleData?.module_title || 'Module'}</strong>
+          <strong style={{ color: 'var(--ink)', marginLeft: 8 }}>{moduleCode} · {moduleData?.module_title || 'Module'}</strong>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -684,27 +756,39 @@ export default function CourseLessonPage() {
           <>
             {currentIdx === 0 && moduleData && (
               <>
-                {/* Module header — matching old HTML book style */}
-                <div className="lesson-module-badge">Module {moduleNumber}</div>
+                {/* Module header — matching HTML book style */}
+                <div className="lesson-module-badge">{moduleBadgeLabel}</div>
                 <h1 className="lesson-module-title">{moduleData.module_title}</h1>
                 <div className="lesson-module-meta">{moduleData.meta}</div>
                 {moduleData.explainer?.length ? (
                   <ModuleExplainer
                     key={moduleId}
                     videoId={moduleId}
-                    moduleNumber={moduleNumber}
+                    moduleNumber={moduleDisplayNumber}
                     moduleTitle={moduleData.module_title}
                     scenes={moduleData.explainer}
                     hookHtml={moduleData.hookHtml}
                   />
-                ) : moduleData.hookHtml && (
-                  <div
-                    className="module-hook"
-                    dangerouslySetInnerHTML={{ __html: moduleData.hookHtml }}
-                  />
+                ) : (
+                  <>
+                    {moduleData.hookHtml && (
+                      <div
+                        className="module-hook"
+                        dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(moduleData.hookHtml) }}
+                      />
+                    )}
+                    {moduleData.animHtml && moduleData.animPrefix && moduleData.animScenes?.length ? (
+                      <HtmlAnimExplainer
+                        key={`anim-${moduleId}`}
+                        animHtml={moduleData.animHtml}
+                        animPrefix={moduleData.animPrefix}
+                        animScenes={moduleData.animScenes}
+                      />
+                    ) : null}
+                  </>
                 )}
                 {moduleData.learningObjHtml && (
-                  <div dangerouslySetInnerHTML={{ __html: moduleData.learningObjHtml }} />
+                  <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(moduleData.learningObjHtml) }} />
                 )}
                 <div style={{ marginTop: 28 }} />
               </>
@@ -1128,7 +1212,7 @@ export default function CourseLessonPage() {
                     >
                       <SecureQuiz
                         moduleId={moduleId}
-                        moduleTitle={moduleData?.module_title || `Module ${moduleNumber}`}
+                        moduleTitle={moduleData?.module_title || moduleBadgeLabel}
                         alreadyPassed={quizPassed}
                         onPassed={() => setQuizPassed(true)}
                       />
@@ -1140,16 +1224,20 @@ export default function CourseLessonPage() {
                       <ModuleExplainer
                         key={sectionVideoId(moduleId, currentSection.section_id)}
                         videoId={sectionVideoId(moduleId, currentSection.section_id)}
-                        moduleNumber={moduleNumber}
+                        moduleNumber={moduleDisplayNumber}
                         moduleTitle={currentSection.section_title}
                         scenes={currentSection.explainer}
-                        kicker={sectionNumber ? `SECTION ${sectionNumber}` : `MODULE ${moduleNumber}`}
-                        badge={sectionNumber ?? `M${moduleNumber}`}
+                        kicker={sectionNumber ? `SECTION ${sectionNumber}` : moduleBadgeLabel.toUpperCase()}
+                        badge={sectionNumber ?? moduleCode}
                       />
                     ) : null}
                     <div
                       className="section-content-html"
-                      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(contentHtml) }}
+                      dangerouslySetInnerHTML={{
+                        __html: DOMPurify.sanitize(contentHtml, {
+                          USE_PROFILES: { html: true, svg: true, svgFilters: true },
+                        }),
+                      }}
                     />
                   </>
                 )}
@@ -1177,14 +1265,14 @@ export default function CourseLessonPage() {
         <button
           id="btn-prev"
           onClick={handlePrev}
-          disabled={currentIdx === 0 && moduleNumber === 1}
+          disabled={currentIdx === 0 && moduleId === 'm01'}
           style={{
             background: 'transparent', border: '1px solid var(--line)', color: 'var(--ink-soft)',
             padding: '9px 20px', borderRadius: 4, fontSize: 14, fontWeight: 600,
             cursor: 'pointer', fontFamily: '"Montserrat", sans-serif', transition: '0.15s',
-            opacity: (currentIdx === 0 && moduleNumber === 1) ? 0.3 : 1,
+            opacity: (currentIdx === 0 && moduleId === 'm01') ? 0.3 : 1,
           }}
-          onMouseOver={e => { if (!(currentIdx === 0 && moduleNumber === 1)) e.currentTarget.style.borderColor = 'var(--accent-2)' }}
+          onMouseOver={e => { if (!(currentIdx === 0 && moduleId === 'm01')) e.currentTarget.style.borderColor = 'var(--accent-2)' }}
           onMouseOut={e => e.currentTarget.style.borderColor = 'var(--line)'}
         >
           ← Back
