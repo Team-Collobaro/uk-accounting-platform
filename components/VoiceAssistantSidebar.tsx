@@ -104,6 +104,7 @@ export default function VoiceAssistantSidebar({
   const [liveTranscript, setLiveTranscript] = useState('')
   const [voiceSupported, setVoiceSupported] = useState(true)
   const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [voiceErrorPane, setVoiceErrorPane] = useState<'microphone' | 'speech' | null>(null)
   const [isSpeechPaused, setIsSpeechPaused] = useState(false)
   const [speed, setSpeed] = useState(1)
   const speedRef = useRef(1)
@@ -524,6 +525,7 @@ export default function VoiceAssistantSidebar({
       micActivatedRef.current = true
       setAudioBlocked(false)
       setVoiceError(null)
+      setVoiceErrorPane(null)
       discardTranscriptRef.current = false
       autoRestartListeningRef.current = false
       pendingTextRef.current = ''
@@ -600,16 +602,28 @@ export default function VoiceAssistantSidebar({
       finalTranscriptRef.current = ''
       setLiveTranscript('')
       autoRestartListeningRef.current = false
+      const desktop = typeof window !== 'undefined' && ('__TAURI__' in window || '__TAURI_INTERNALS__' in window)
       const errors: Record<string, string> = {
-        'not-allowed': 'Microphone access was blocked. Allow Microphone in Chrome’s site settings, then tap to speak again.',
-        'service-not-allowed': 'Chrome’s speech recognition service is unavailable. Check browser settings or type your reply below.',
+        'not-allowed': desktop
+          ? 'Microphone access was blocked. Allow Microphone for UKATI in System Settings → Privacy & Security, then tap to speak again.'
+          : 'Microphone access was blocked. Allow Microphone in your browser’s site settings, then tap to speak again.',
+        'service-not-allowed': desktop
+          ? 'Speech recognition access is unavailable for UKATI. Allow Speech Recognition in System Settings → Privacy & Security, or type your reply below.'
+          : 'Speech recognition is unavailable in this browser. Check your browser’s speech & microphone settings, or type your reply below.',
         'audio-capture': 'No microphone is available. Check your input device and microphone access, then try again.',
         'network': 'Speech recognition could not connect. Check your internet connection and try again.',
         'no-speech': 'No speech was detected. Tap to speak and try again.',
-        'language-not-supported': 'English speech recognition is unavailable in this browser. Try Chrome or type your reply below.',
+        'language-not-supported': 'English speech recognition is unavailable on this device. You can type your reply below.',
       }
       if (event.error !== 'aborted') {
         setVoiceError(errors[event.error] ?? 'Speech recognition stopped. Tap to speak to try again.')
+        setVoiceErrorPane(
+          desktop && event.error === 'not-allowed'
+            ? 'microphone'
+            : desktop && event.error === 'service-not-allowed'
+              ? 'speech'
+              : null
+        )
       }
       isRecognitionActiveRef.current = false
       setConvState('idle')
@@ -844,6 +858,7 @@ export default function VoiceAssistantSidebar({
     recognitionRef.current?.abort()
     setLiveTranscript('')
     setVoiceError(null)
+    setVoiceErrorPane(null)
     setConvState('idle')
     setMessages([])
     setSessionId(undefined)
@@ -1142,7 +1157,17 @@ export default function VoiceAssistantSidebar({
 
       {voiceError && (
         <div role="alert" className="tutor-alert-warn">
-          {voiceError}
+          <div>{voiceError}</div>
+          {voiceErrorPane && typeof window !== 'undefined' && (window as unknown as { __UKATI_DESKTOP__?: { openPrivacySettings?: (pane?: string) => void } }).__UKATI_DESKTOP__?.openPrivacySettings && (
+            <button
+              type="button"
+              onClick={() => (window as unknown as { __UKATI_DESKTOP__?: { openPrivacySettings?: (pane?: string) => void } }).__UKATI_DESKTOP__?.openPrivacySettings?.(voiceErrorPane)}
+              className="tutor-ghost-btn"
+              style={{ marginTop: 6, padding: '4px 10px', fontSize: 11.5 }}
+            >
+              Open System Settings
+            </button>
+          )}
         </div>
       )}
 
