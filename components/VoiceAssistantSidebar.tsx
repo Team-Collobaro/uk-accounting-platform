@@ -6,8 +6,9 @@ import TutorMessage from './TutorMessage'
 import type { VoiceMode as TutorMode } from './VoiceRibbon'
 import { Volume2, VolumeX, Mic, MicOff, Send, Pause, Play } from 'lucide-react'
 import { startLocalTts, localSpeak, normaliseForSpeech, subscribeLocalTts, localTtsState, pickBrowserVoice, whenAudible } from '@/lib/localTts'
-import { EXPLAINER_EVENTS, SECTION_COMPLETE_EVENT, presenterMouth, presenterSound, type ExplainerStateDetail, type ExplainerControlDetail, type ExplainerIdDetail } from '@/lib/tutorPresenter'
+import { ACTIVE_BEAT_EVENT, EXPLAINER_EVENTS, SECTION_COMPLETE_EVENT, presenterMouth, presenterSound, type ActiveBeatDetail, type ExplainerStateDetail, type ExplainerControlDetail, type ExplainerIdDetail } from '@/lib/tutorPresenter'
 import { AudioLipTrack, MOUTH_REST, TextLipSync, heardTime, startOutputClock, type HeardSound, type MouthShape } from '@/lib/lipSync'
+import type { ClassroomState } from '@/lib/classroomEngine'
 
 
 interface VoiceAssistantSidebarProps {
@@ -40,6 +41,8 @@ class TutorUnavailable extends Error {}
 
 // Seconds between the tutor finishing a section and the next section opening
 const AUTO_ADVANCE_SECONDS = 6
+// Calm classroom silence check-in delay (ms) while waiting for a student answer
+const SILENCE_NUDGE_MS = 18_000
 const NO_VIDEOS: string[] = []
 
 interface Message {
@@ -47,8 +50,22 @@ interface Message {
   content: string
 }
 
-const QUICK_REPLIES = [
-  { label: 'Continue', message: 'I understand. I am ready, please continue.' },
+interface BeatSummary {
+  id: string
+  index: number
+  title: string
+  kind: string
+  keyFacts: string[]
+}
+
+const QUICK_REPLIES_WAITING = [
+  { label: 'Give me a hint', message: 'Can you give me a hint?' },
+  { label: 'Explain differently', message: 'Could you explain that another way?' },
+  { label: 'Repeat question', message: 'Could you repeat the question slowly?' },
+] as const
+
+const QUICK_REPLIES_OPEN = [
+  { label: "I'm ready", message: "I'm ready, let's continue." },
   { label: 'Explain simply', message: 'Could you explain that more simply?' },
   { label: 'Give an example', message: 'Could you give me an example from the course material?' },
   { label: 'Repeat that', message: 'Could you repeat the last explanation?' },
@@ -104,7 +121,13 @@ export default function VoiceAssistantSidebar({
   const [liveTranscript, setLiveTranscript] = useState('')
   const [voiceSupported, setVoiceSupported] = useState(true)
   const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [voiceHint, setVoiceHint] = useState<string | null>(null)
   const [voiceErrorPane, setVoiceErrorPane] = useState<'microphone' | 'speech' | null>(null)
+  const [beats, setBeats] = useState<BeatSummary[]>([])
+  const [classroomState, setClassroomState] = useState<ClassroomState | null>(null)
+  const [planReadyForSection, setPlanReadyForSection] = useState<string | null>(null)
+  const [resumedSession, setResumedSession] = useState(false)
+  const nudgeFiredRef = useRef(false)
   const [isSpeechPaused, setIsSpeechPaused] = useState(false)
   const [speed, setSpeed] = useState(1)
   const speedRef = useRef(1)
@@ -397,32 +420,50 @@ export default function VoiceAssistantSidebar({
     pumpRef.current()
   }, [feedSpeech])
 
+  const emitActiveBeat = useCallback((state: ClassroomState | null, secId: string | undefined) => {
+    if (!secId) return
+    const beatIdx = !state || state.phase === 'WRAP_RECALL' || state.phase === 'COMPLETE'
+      ? null
+      : state.beatIdx
+    window.dispatchEvent(
+      new CustomEvent<ActiveBeatDetail>(ACTIVE_BEAT_EVENT, {
+        detail: {
+          moduleId,
+          sectionId: secId,
+          beatIdx,
+          masteredBeatIds: state?.masteredBeatIds ?? [],
+          phase: state?.phase ?? 'INTRO',
+        },
+      })
+    )
+  }, [moduleId])
+
   // sendMessage — stable via ref
   const sendMessageImpl = useCallback(async (message: string) => {
     if (isStreaming) return
     setIsStreaming(true)
     setConvState('processing')
+    setVoiceHint(null)
     beginSpeech()
 
     const isAutoStart = message === '__AUTO_START__' || message === '__EXPLAINER_DONE__'
-    if (!isAutoStart) setMessages((prev) => [...prev, { role: 'user', content: message }])
+    const isSilenceCheckin = message === '__SILENCE_CHECKIN__'
+    const isSystemTrigger = isAutoStart || isSilenceCheckin
+    if (!isSystemTrigger) {
+      nudgeFiredRef.current = false
+      setResumedSession(false)
+      setMessages((prev) => [...prev, { role: 'user', content: message }])
+    }
     setMessages((prev) => [...prev, { role: 'assistant', content: '' }])
 
     try {
       const body = {
         message, moduleId, sessionId, moduleTitle, partNumber, partTitle, currentSection,
-        phase: phaseRef.current,
-        struggleCount: struggleRef.current,
-        teachingPointIdx: pointIdxRef.current,
-        teachingPointTitle: phaseRef.current === 'WRAP' ? null : (pointsRef.current.titles[pointIdxRef.current] ?? null),
-        teachingPointContent: phaseRef.current === 'WRAP' ? null : (pointsRef.current.contents[pointIdxRef.current] ?? null),
-        totalTeachingPoints: pointsRef.current.titles.length,
-        allTeachingPoints: pointsRef.current.titles,
         explainerIds: message === '__EXPLAINER_DONE__' ? presentedRef.current : undefined,
       }
       let fullResponse = ''
       let streamError: string | null = null
-      const phaseAtSend = phaseRef.current
+      let serverSectionComplete = false
       const addToken = (token: string) => {
         fullResponse += token
         feedSpeech(fullResponse, false)
@@ -450,6 +491,14 @@ export default function VoiceAssistantSidebar({
           try {
             const json = JSON.parse(line.slice(6))
             if (json.error) streamError = String(json.error)
+            if (json.classroomState) {
+              const nextCs = json.classroomState as ClassroomState
+              setClassroomState(nextCs)
+              emitActiveBeat(nextCs, currentSection?.sectionId)
+            }
+            if (json.sectionComplete === true) {
+              serverSectionComplete = true
+            }
             if (json.token) addToken(json.token)
             if (json.done && json.sessionId) setSessionId(json.sessionId)
           } catch { /* not JSON */ }
@@ -459,33 +508,14 @@ export default function VoiceAssistantSidebar({
       // Never leave an empty bubble: no reply text means the tutor could not answer
       if (streamError || !fullResponse.trim()) throw new TutorUnavailable(streamError ?? 'empty')
 
-      // Track consecutive misses so the tutor can change approach
-      if (!isAutoStart) {
-        if (phaseAtSend === 'CONFIRM' && /\[\[STAY\]\]/.test(fullResponse)) struggleRef.current += 1
-        else struggleRef.current = 0
-      }
-
-      // Move the lesson forward when the tutor signals the step is complete
-      if (!isAutoStart && /\[\[NEXT\]\]/.test(fullResponse) && pointsRef.current.titles.length > 0) {
-        const order: Phase[] = ['PRE_NOTES', 'EXPLAIN', 'CONFIRM', 'POST_NOTES']
-        const cur = phaseRef.current
-        if (cur === 'POST_NOTES') {
-          if (pointIdxRef.current >= pointsRef.current.titles.length - 1) phaseRef.current = 'WRAP'
-          else { pointIdxRef.current += 1; phaseRef.current = 'PRE_NOTES' }
-        } else if (cur !== 'WRAP') {
-          phaseRef.current = order[order.indexOf(cur) + 1]
-        }
-      }
-
-      // The tutor has finished the whole section: move on by itself once it stops talking
-      const sectionDone = !isAutoStart
-        && (/\[\[DONE\]\]/.test(fullResponse) || (phaseAtSend === 'WRAP' && /\[\[NEXT\]\]/.test(fullResponse)))
+      // Authoritative server sectionComplete flag (with legacy [[DONE]] fallback when no beats exist)
+      const sectionDone = serverSectionComplete || (!isSystemTrigger && /\[\[DONE\]\]/.test(fullResponse))
 
       // After AI speaks, auto-restart listening only if the student has activated the mic
       endSpeech(fullResponse, () => {
         setConvState('idle')
         if (sectionDone) setAdvanceIn(AUTO_ADVANCE_SECONDS)
-        else if (micActivatedRef.current) autoRestartListeningRef.current = true
+        else if (micActivatedRef.current && !isSilenceCheckin) autoRestartListeningRef.current = true
       })
       // Without voice there is no speech to wait for
       if (sectionDone && (!voiceUnlockedRef.current || isMutedRef.current)) setAdvanceIn(AUTO_ADVANCE_SECONDS)
@@ -508,7 +538,7 @@ export default function VoiceAssistantSidebar({
       setIsStreaming(false)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moduleId, sessionId, moduleTitle, partNumber, partTitle, currentSection, isStreaming, beginSpeech, feedSpeech, endSpeech, stopSpeaking])
+  }, [moduleId, sessionId, moduleTitle, partNumber, partTitle, currentSection, isStreaming, beginSpeech, feedSpeech, endSpeech, stopSpeaking, emitActiveBeat])
 
   const sendMessageRef = useRef(sendMessageImpl)
   useEffect(() => { sendMessageRef.current = sendMessageImpl }, [sendMessageImpl])
@@ -525,6 +555,7 @@ export default function VoiceAssistantSidebar({
       micActivatedRef.current = true
       setAudioBlocked(false)
       setVoiceError(null)
+      setVoiceHint(null)
       setVoiceErrorPane(null)
       discardTranscriptRef.current = false
       autoRestartListeningRef.current = false
@@ -615,7 +646,12 @@ export default function VoiceAssistantSidebar({
         'no-speech': 'No speech was detected. Tap to speak and try again.',
         'language-not-supported': 'English speech recognition is unavailable on this device. You can type your reply below.',
       }
-      if (event.error !== 'aborted') {
+      if (event.error === 'no-speech') {
+        setVoiceError(null)
+        setVoiceErrorPane(null)
+        setVoiceHint("Take your time — tap the mic or type your answer whenever you're ready.")
+      } else if (event.error !== 'aborted') {
+        setVoiceHint(null)
         setVoiceError(errors[event.error] ?? 'Speech recognition stopped. Tap to speak to try again.')
         setVoiceErrorPane(
           desktop && event.error === 'not-allowed'
@@ -816,48 +852,28 @@ export default function VoiceAssistantSidebar({
     return () => clearTimeout(t)
   }, [advanceIn])
 
-  // Auto-start AI tutor immediately once the module countdown finishes (no play click needed)
-  useEffect(() => {
-    if (!readyToStart || hasStarted.current || !moduleId) return
-    hasStarted.current = true
-    sectionIdRef.current = currentSection?.sectionId
-    unlockAudio()
-    startLessonRef.current()
-  }, [readyToStart, moduleId, currentSection?.sectionId, unlockAudio])
-
-  // Load the section's teaching points and reset the lesson loop
+  // 1. Load atomic teaching beats + restore any saved classroom session for this section (race-free)
   useEffect(() => {
     const sectionId = currentSection?.sectionId
+    sectionIdRef.current = sectionId
+    setPlanReadyForSection(null)
+    setResumedSession(false)
+    setBeats([])
+    setClassroomState(null)
     pointsRef.current = { titles: [], contents: [] }
     pointIdxRef.current = 0
     phaseRef.current = 'PRE_NOTES'
     struggleRef.current = 0
-    if (!sectionId || !moduleId) return
-    let cancelled = false
-    fetch(`/api/teaching-points?moduleId=${encodeURIComponent(moduleId)}&sectionId=${encodeURIComponent(sectionId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (cancelled || !d) return
-        pointsRef.current = { titles: d.points ?? [], contents: d.pointContents ?? [] }
-      })
-      .catch(() => { /* tutor falls back to free conversation */ })
-    return () => { cancelled = true }
-  }, [moduleId, currentSection?.sectionId])
+    nudgeFiredRef.current = false
 
-  // Restart on section change (only after the module start countdown has completed)
-  useEffect(() => {
-    if (!readyToStart) {
-      sectionIdRef.current = currentSection?.sectionId
-      return
-    }
-    if (sectionIdRef.current === currentSection?.sectionId) return
-    sectionIdRef.current = currentSection?.sectionId
+    // Reset live turn state cleanly when changing sections
     autoRestartListeningRef.current = false
     discardTranscriptRef.current = true
     finalTranscriptRef.current = ''
     recognitionRef.current?.abort()
     setLiveTranscript('')
     setVoiceError(null)
+    setVoiceHint(null)
     setVoiceErrorPane(null)
     setConvState('idle')
     setMessages([])
@@ -871,10 +887,87 @@ export default function VoiceAssistantSidebar({
     setAdvanceIn(null)
     presentingRef.current = false
     queueRef.current = []
-    const t = setTimeout(() => { hasStarted.current = true; startLessonRef.current() }, 350)
-    return () => clearTimeout(t)
+
+    if (!sectionId || !moduleId) return
+    let cancelled = false
+    const secKey = `${moduleId}/${sectionId}`
+
+    fetch(`/api/teaching-points?moduleId=${encodeURIComponent(moduleId)}&sectionId=${encodeURIComponent(sectionId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled) return
+        const loadedBeats: BeatSummary[] = Array.isArray(d?.beats) ? d.beats : []
+        setBeats(loadedBeats)
+        pointsRef.current = { titles: d?.points ?? [], contents: d?.pointContents ?? [] }
+
+        const savedState: ClassroomState | null = d?.savedState ?? null
+        const savedSession: { id: string; messages: Message[] } | null = d?.savedSession ?? null
+
+        if (savedState && savedSession && savedSession.messages.length > 0 && savedState.phase !== 'COMPLETE') {
+          setClassroomState(savedState)
+          setSessionId(savedSession.id)
+          setMessages(savedSession.messages)
+          setResumedSession(true)
+          hasStarted.current = true
+          emitActiveBeat(savedState, sectionId)
+        } else if (loadedBeats.length > 0) {
+          setClassroomState({
+            version: 1,
+            phase: 'INTRO',
+            beatIdx: 0,
+            totalBeats: loadedBeats.length,
+            waitingForAnswer: false,
+            struggleCount: 0,
+            masteredBeatIds: [],
+            nudgeCount: 0,
+          })
+        }
+        setPlanReadyForSection(secKey)
+      })
+      .catch(() => {
+        if (!cancelled) setPlanReadyForSection(secKey)
+      })
+
+    return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSection?.sectionId, readyToStart])
+  }, [moduleId, currentSection?.sectionId])
+
+  // 2. Auto-start classroom ONLY after BOTH module countdown finishes AND lesson beats/state have loaded
+  useEffect(() => {
+    const sectionId = currentSection?.sectionId
+    const expectedKey = sectionId ? `${moduleId}/${sectionId}` : null
+    if (!readyToStart || !expectedKey || planReadyForSection !== expectedKey || hasStarted.current) return
+    hasStarted.current = true
+    unlockAudio()
+    startLessonRef.current()
+  }, [readyToStart, planReadyForSection, moduleId, currentSection?.sectionId, unlockAudio])
+
+  // 3. Calm classroom waiting loop: if Alex asked a question and student is quiet for 18s, check in gently once
+  useEffect(() => {
+    const waiting = Boolean(classroomState?.waitingForAnswer)
+    if (
+      !waiting ||
+      convState !== 'idle' ||
+      isStreaming ||
+      isSpeaking ||
+      advanceIn !== null ||
+      videoFlow === 'offered' ||
+      videoFlow === 'presenting' ||
+      input.trim().length > 0 ||
+      messages.length === 0 ||
+      nudgeFiredRef.current
+    ) {
+      return
+    }
+
+    const timer = setTimeout(() => {
+      if (nudgeFiredRef.current) return
+      nudgeFiredRef.current = true
+      sendMessageRef.current('__SILENCE_CHECKIN__')
+    }, SILENCE_NUDGE_MS)
+
+    return () => clearTimeout(timer)
+  }, [classroomState?.waitingForAnswer, classroomState?.beatIdx, convState, isStreaming, isSpeaking, advanceIn, videoFlow, input, messages.length])
 
   const sendReply = (message: string) => {
     const msg = message.trim()
@@ -1023,6 +1116,49 @@ export default function VoiceAssistantSidebar({
         )}
       </div>
 
+      {/* Live Classroom Agenda & Beat Mastery Strip */}
+      {beats.length > 0 && classroomState && (
+        <div className="tutor-classroom-strip" aria-label="Lesson progress">
+          <div className="tutor-classroom-strip-top">
+            <span className="tutor-classroom-kicker">
+              {classroomState.phase === 'COMPLETE'
+                ? `ALL ${beats.length} STEPS MASTERED`
+                : classroomState.phase === 'WRAP_RECALL'
+                ? 'FINAL RECALL CHECK'
+                : `STEP ${Math.min(classroomState.beatIdx + 1, beats.length)} OF ${beats.length}`}
+            </span>
+            {classroomState.phase === 'COMPLETE' ? (
+              <span className="tutor-waiting-badge is-done">Mastered</span>
+            ) : classroomState.waitingForAnswer && !isStreaming && !isSpeaking ? (
+              <span className="tutor-waiting-badge">
+                <span className="tutor-waiting-dot" />
+                Waiting for answer
+              </span>
+            ) : resumedSession && !isStreaming && !isSpeaking ? (
+              <span className="tutor-waiting-badge">Resumed</span>
+            ) : null}
+          </div>
+          <div className="tutor-classroom-beat-title" title={beats[classroomState.beatIdx]?.title}>
+            {classroomState.phase === 'WRAP_RECALL'
+              ? 'Closed-book synthesis check'
+              : (beats[classroomState.beatIdx]?.title ?? currentSection?.sectionTitle ?? 'Lesson')}
+          </div>
+          <div className="tutor-classroom-bars" role="progressbar" aria-valuenow={classroomState.masteredBeatIds.length} aria-valuemax={beats.length}>
+            {beats.map((b) => {
+              const isDone = classroomState.masteredBeatIds.includes(b.id)
+              const isActive = classroomState.phase !== 'WRAP_RECALL' && classroomState.phase !== 'COMPLETE' && b.index === classroomState.beatIdx
+              return (
+                <span
+                  key={b.id}
+                  title={`${b.index + 1}. ${b.title}`}
+                  className={`tutor-classroom-bar ${isDone ? 'is-done' : isActive ? 'is-active' : ''}`}
+                />
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Video overview: offer, then what the tutor is presenting */}
       {videoFlow === 'offered' && videoInfo === null && (
         <div className="tutor-video-card">
@@ -1155,6 +1291,10 @@ export default function VoiceAssistantSidebar({
         </div>
       )}
 
+      {voiceHint && !voiceError && (
+        <div role="status" className="tutor-alert-info">{voiceHint}</div>
+      )}
+
       {voiceError && (
         <div role="alert" className="tutor-alert-warn">
           <div>{voiceError}</div>
@@ -1208,7 +1348,7 @@ export default function VoiceAssistantSidebar({
                 Explain with the video
               </button>
             )}
-            {QUICK_REPLIES.map(reply => (
+            {(classroomState?.waitingForAnswer ? QUICK_REPLIES_WAITING : QUICK_REPLIES_OPEN).map(reply => (
               <button key={reply.label} type="button" onClick={() => sendReply(reply.message)} className="tutor-chip">
                 {reply.label}
               </button>
@@ -1224,7 +1364,13 @@ export default function VoiceAssistantSidebar({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleTextSend() } }}
-          placeholder={voiceUnlocked ? 'Or type a reply…' : 'Type your reply…'}
+          placeholder={
+            classroomState?.waitingForAnswer
+              ? "Answer Alex's question…"
+              : voiceUnlocked
+              ? 'Or type a reply…'
+              : 'Type your reply…'
+          }
           disabled={isStreaming}
           className="tutor-input"
           style={{ opacity: isStreaming ? 0.6 : 1 }}

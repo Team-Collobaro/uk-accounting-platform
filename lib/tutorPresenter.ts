@@ -43,6 +43,17 @@ export interface ExplainerControlDetail {
 /** The tutor finished teaching the section; the page marks it done and opens the next one. */
 export const SECTION_COMPLETE_EVENT = 'lesson:section-complete'
 
+/** The tutor moved focus to a specific atomic teaching beat; the lesson page highlights & scrolls to it. */
+export const ACTIVE_BEAT_EVENT = 'tutor:active-beat'
+
+export interface ActiveBeatDetail {
+  moduleId: string
+  sectionId: string
+  beatIdx: number | null
+  masteredBeatIds: string[]
+  phase: string
+}
+
 /** Key of a lesson section's explainer video */
 export const sectionVideoId = (moduleId: string, sectionId: string) => `${moduleId}/${sectionId}`
 
