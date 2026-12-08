@@ -1490,3 +1490,368 @@ pre code { background: transparent; color: inherit; padding: 0; }
   background: #0a0a0f;
 }
 
+
+
+/* ===================== PHASE 4: VIRTUAL CFO COURSE CONTENT BLOCKS ===================== */
+:root {
+  --accent-cfo: #b45309;
+  --accent-cfo-light: #fef3c7;
+  --accent-tax: #134e4a;
+  --accent-tax-light: #ccfbf1;
+}
+
+.vcfo-anim-host.section-content-html {
+  padding: 0;
+}
+
+.section-content-html .callout.case {
+  background: var(--accent-cfo-light);
+  border-color: var(--accent-cfo);
+}
+.section-content-html .callout.case .label {
+  color: var(--accent-cfo);
+}
+
+/* Case Study */
+.section-content-html .case-study {
+  background: linear-gradient(180deg, #fffbeb 0%, #fefce8 100%);
+  border: 1px solid #fbbf24;
+  border-top: 4px solid var(--accent-cfo);
+  border-radius: 10px;
+  padding: 24px 28px;
+  margin: 28px 0;
+  box-shadow: var(--shadow-md);
+}
+.section-content-html .case-study .cs-tag {
+  font-family: "Montserrat", sans-serif;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--accent-cfo);
+  font-weight: 700;
+  display: block;
+}
+.section-content-html .case-study h3 {
+  font-family: "Charter", Georgia, serif;
+  font-size: 20px;
+  margin: 6px 0 12px;
+}
+.section-content-html .case-study h4 {
+  font-family: "Montserrat", sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--accent-cfo);
+  margin: 18px 0 6px;
+}
+
+/* Script Block */
+.section-content-html .script-block {
+  background: #f8fafc;
+  border-left: 4px solid #0369a1;
+  padding: 16px 20px;
+  margin: 18px 0;
+  font-family: "Charter", Georgia, serif;
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.6;
+  color: #0c4a6e;
+  border-radius: 0 8px 8px 0;
+}
+.section-content-html .script-block .script-tag {
+  display: block;
+  font-family: "Montserrat", sans-serif;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #0369a1;
+  margin-bottom: 8px;
+}
+
+/* Playbook */
+.section-content-html .playbook {
+  background: #ecfdf5;
+  border: 1px solid #10b981;
+  border-radius: 10px;
+  padding: 18px 22px;
+  margin: 20px 0;
+}
+.section-content-html .playbook h4 {
+  margin: 0 0 8px;
+  color: #065f46;
+  font-family: "Montserrat", sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.section-content-html .playbook .pb-tag {
+  display: inline-block;
+  background: #10b981;
+  color: #fff;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-family: "Montserrat", sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 8px;
+}
+.section-content-html .playbook ol {
+  margin: 8px 0 0;
+  padding-left: 22px;
+}
+.section-content-html .playbook li {
+  margin: 5px 0;
+  font-size: 14.5px;
+}
+
+/* Model Sheet (spreadsheet templates) */
+.section-content-html .model-sheet {
+  background: #fbfaf6;
+  border: 1px solid #d6cfb8;
+  border-radius: 8px;
+  margin: 18px 0 24px;
+  overflow-x: auto;
+}
+.section-content-html .model-sheet .sheet-tab {
+  background: #f4eedd;
+  border-bottom: 1px solid #d6cfb8;
+  padding: 8px 14px;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 12px;
+  color: #5a4a1f;
+  font-weight: 700;
+}
+.section-content-html .model-sheet table {
+  margin: 0;
+  border-collapse: collapse;
+  width: 100%;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 12.5px;
+  border-radius: 0;
+  box-shadow: none;
+  border: 0;
+}
+.section-content-html .model-sheet th {
+  background: #ece4cc;
+  color: #3d3621;
+  font-weight: 600;
+  padding: 6px 10px;
+  border: 1px solid #d6cfb8;
+  text-align: left;
+}
+.section-content-html .model-sheet td {
+  padding: 5px 10px;
+  border: 1px solid #e5dcc4;
+  vertical-align: top;
+}
+.section-content-html .model-sheet td.row-label { background: #faf6e8; font-weight: 600; color: #3d3621; }
+.section-content-html .model-sheet td.input { color: #1d4ed8; background: #eff6ff; font-weight: 600; }
+.section-content-html .model-sheet td.calc { color: #111827; }
+.section-content-html .model-sheet td.output { color: #047857; background: #ecfdf5; font-weight: 700; }
+.section-content-html .model-sheet td.link { color: #6d28d9; font-style: italic; }
+.section-content-html .model-sheet td.check-ok { background: #d1fae5; color: #047857; font-weight: 700; text-align: center; }
+.section-content-html .model-sheet td.check-fail { background: #fee2e2; color: #b91c1c; font-weight: 700; text-align: center; }
+.section-content-html .model-sheet td.section-hd { background: #d6cfb8; color: #3d3621; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: 0.08em; padding: 6px 10px; }
+
+.section-content-html .legend-row { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 18px; font-size: 13px; font-family: "Montserrat", sans-serif; }
+.section-content-html .legend-row .ld { display: inline-flex; align-items: center; gap: 6px; }
+.section-content-html .legend-row .sw { display: inline-block; width: 22px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.15); }
+
+.section-content-html .commandments { background: #fff7ed; border-left: 4px solid #c2410c; padding: 16px 20px; margin: 18px 0; border-radius: 0 8px 8px 0; }
+.section-content-html .commandments ol { margin: 6px 0 0; padding-left: 22px; }
+.section-content-html .commandments li { margin: 6px 0; font-size: 14.5px; }
+
+.section-content-html .audit-list { background: #f0f9ff; border-left: 4px solid #0369a1; padding: 16px 20px; margin: 18px 0; border-radius: 0 8px 8px 0; }
+.section-content-html .audit-list ol { margin: 6px 0 0; padding-left: 22px; }
+.section-content-html .audit-list li { margin: 6px 0; font-size: 14.5px; }
+
+/* Dashboard Mockup */
+.section-content-html .dashboard-mock { background: #1a2332; color: #e8e4d6; border-radius: 10px; padding: 20px; margin: 22px 0; font-family: "Montserrat", sans-serif; }
+.section-content-html .dashboard-mock .dh { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: #94a3b8; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.section-content-html .dashboard-mock .dh .badge { background: var(--accent-cfo); padding: 3px 10px; border-radius: 4px; color: #fff; font-weight: 700; }
+.section-content-html .dashboard-mock .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.section-content-html .dashboard-mock .kpi { background: #0f172a; padding: 14px; border-radius: 8px; border-left: 3px solid var(--accent-cfo); }
+.section-content-html .dashboard-mock .kpi .name { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; }
+.section-content-html .dashboard-mock .kpi .val { font-size: 22px; font-weight: 800; color: #fff; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.section-content-html .dashboard-mock .kpi .chg { font-size: 11px; }
+.section-content-html .dashboard-mock .kpi .chg.up { color: #4ade80; }
+.section-content-html .dashboard-mock .kpi .chg.down { color: #fb7185; }
+
+/* Cash Waterfall */
+.section-content-html .cash-waterfall { font-family: "JetBrains Mono", monospace; font-size: 11.5px; background: #fff; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--line); margin: 16px 0; overflow-x: auto; }
+.section-content-html .cash-waterfall table { font-size: 11.5px; margin: 0; }
+.section-content-html .cash-waterfall .bar { display: inline-block; height: 14px; background: var(--accent-3); margin-left: 8px; vertical-align: middle; border-radius: 2px; }
+.section-content-html .cash-waterfall .bar.neg { background: var(--accent); }
+.section-content-html .cash-waterfall .bar.bal { background: var(--accent-2); }
+
+/* Board Pack Mockup */
+.section-content-html .board-pack { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 22px; margin: 22px 0; box-shadow: var(--shadow-md); }
+.section-content-html .board-pack .bp-title { font-family: "Charter", Georgia, serif; font-size: 18px; font-weight: 700; border-bottom: 2px solid var(--accent-cfo); padding-bottom: 8px; margin-bottom: 12px; }
+.section-content-html .board-pack .bp-meta { font-size: 11px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.05em; }
+.section-content-html .board-pack .bp-section { margin: 14px 0; }
+.section-content-html .board-pack .bp-section h5 { font-family: "Montserrat", sans-serif; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-cfo); margin-bottom: 6px; }
+.section-content-html .board-pack .bp-section p, .section-content-html .board-pack .bp-section li { font-size: 13.5px; line-height: 1.55; }
+
+/* A12 SVG animated bars */
+.a12-bar { transition: all 0.8s cubic-bezier(.4,0,.2,1); }
+.a12-bar-rev { fill: #3b82f6; }
+.a12-bar-profit { fill: #10b981; }
+.a12-bar-cash { fill: #fbbf24; }
+.a12-bar-debt { fill: #ef4444; }
+.a12-bar-stock { fill: #a855f7; }
+.a12-label { fill: #e2e8f0; font-family: "Montserrat", sans-serif; font-size: 11px; font-weight: 600; }
+.a12-value { fill: #fff; font-family: "JetBrains Mono", monospace; font-size: 13px; font-weight: 700; }
+.a12-dial { transition: transform 1.2s cubic-bezier(.4,0,.2,1); transform-origin: center; }
+
+/* ===================== TAX INVESTIGATIONS & DISPUTES CONTENT BLOCKS ===================== */
+.section-content-html .hmrc-letter {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 22px 26px;
+  margin: 22px 0;
+  box-shadow: var(--shadow-md);
+  font-family: "Helvetica Neue", "Arial", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #1e293b;
+}
+.section-content-html .hmrc-letter .hmrc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-bottom: 2px solid #00703c;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+.section-content-html .hmrc-letter .hmrc-logo {
+  font-weight: 800;
+  font-size: 16px;
+  color: #00703c;
+  letter-spacing: -0.02em;
+}
+.section-content-html .hmrc-letter .hmrc-meta {
+  font-size: 11px;
+  color: #64748b;
+  text-align: right;
+}
+.section-content-html .hmrc-letter .hmrc-ref {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  background: #f1f5f9;
+  padding: 7px 11px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+.section-content-html .hmrc-letter .hmrc-subject {
+  font-weight: 700;
+  font-size: 14.5px;
+  margin-bottom: 10px;
+}
+.section-content-html .hmrc-letter p {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+}
+.section-content-html .hmrc-letter .hmrc-sig {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: #475569;
+}
+.section-content-html .hmrc-letter .annotate {
+  background: #fef3c7;
+  border-left: 3px solid #d97706;
+  padding: 7px 11px;
+  margin: 10px 0;
+  font-size: 12px;
+  font-family: "Montserrat", sans-serif;
+  border-radius: 0 4px 4px 0;
+  color: #451a03;
+}
+.section-content-html .hmrc-letter .annotate strong {
+  color: #92400e;
+}
+
+.section-content-html .doc-mock {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 20px 24px;
+  margin: 20px 0;
+  box-shadow: var(--shadow-md);
+  font-family: "Helvetica Neue", "Arial", sans-serif;
+  font-size: 13px;
+}
+.section-content-html .doc-mock .doc-title {
+  font-weight: 800;
+  font-size: 15px;
+  border-bottom: 2px solid var(--accent-tax);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+  color: var(--accent-tax);
+}
+.section-content-html .doc-mock .doc-meta {
+  font-size: 11px;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 10px;
+}
+.section-content-html .doc-mock .doc-section {
+  margin: 12px 0;
+}
+.section-content-html .doc-mock .doc-section h5 {
+  font-family: "Montserrat", sans-serif;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-tax);
+  margin-bottom: 5px;
+}
+.section-content-html .doc-mock .doc-section p,
+.section-content-html .doc-mock .doc-section li {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.section-content-html .timeline {
+  margin: 20px 0;
+  padding-left: 0;
+  list-style: none;
+}
+.section-content-html .timeline li {
+  position: relative;
+  padding: 10px 0 10px 32px;
+  border-left: 2px solid var(--accent-tax);
+  margin-left: 8px;
+}
+.section-content-html .timeline li::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 16px;
+  width: 12px;
+  height: 12px;
+  background: var(--accent-tax);
+  border-radius: 50%;
+  border: 2px solid #fff;
+}
+.section-content-html .timeline li .tl-date {
+  font-family: "Montserrat", sans-serif;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-tax);
+  font-weight: 700;
+}
+.section-content-html .legislation-ref {
+  font-family: "Montserrat", sans-serif;
+  font-size: 12px;
+  color: var(--accent-tax);
+  font-weight: 600;
+}
