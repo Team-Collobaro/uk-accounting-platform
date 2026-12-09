@@ -68,7 +68,7 @@ import {
   getNextModuleId,
   isValidCourseId,
 } from '@/lib/courses'
-import { sectionVideoId, SECTION_COMPLETE_EVENT } from '@/lib/tutorPresenter'
+import { ACTIVE_BEAT_EVENT, sectionVideoId, SECTION_COMPLETE_EVENT, type ActiveBeatDetail } from '@/lib/tutorPresenter'
 import SecureQuiz from '@/components/SecureQuiz'
 import { useProctoringConfig } from '@/lib/proctoringConfig'
 import { initAnimFactory } from '@/lib/animFactory'
@@ -86,6 +86,10 @@ export default function CourseLessonPage() {
   const currentSection = moduleData?.sections[currentIdx]
   const isKnowledgeCheck = currentSection?.section_title?.trim().toLowerCase() === 'knowledge check'
   const [contentHtml, setContentHtml] = useState('')
+  const [activeBeatState, setActiveBeatState] = useState<{ beatIdx: number | null; masteredBeatIds: string[] }>({
+    beatIdx: null,
+    masteredBeatIds: [],
+  })
   const [quizPassed, setQuizPassed] = useState(false)
   const [lockedByModule, setLockedByModule] = useState<string | null>(null)
   const [courseLockInfo, setCourseLockInfo] = useState<CourseLockInfo | null>(null)
@@ -535,6 +539,52 @@ export default function CourseLessonPage() {
     window.addEventListener(SECTION_COMPLETE_EVENT, onSectionComplete)
     return () => window.removeEventListener(SECTION_COMPLETE_EVENT, onSectionComplete)
   }, [])
+
+  // Whiteboard highlight sync: follow whichever atomic teaching beat Alex is currently teaching
+  useEffect(() => {
+    const onActiveBeat = (event: Event) => {
+      const detail = (event as CustomEvent<ActiveBeatDetail>).detail
+      if (!detail || detail.moduleId !== moduleId) return
+      if (currentSection?.section_id && detail.sectionId !== currentSection.section_id) return
+      setActiveBeatState({
+        beatIdx: detail.beatIdx,
+        masteredBeatIds: detail.masteredBeatIds ?? [],
+      })
+    }
+    window.addEventListener(ACTIVE_BEAT_EVENT, onActiveBeat)
+    return () => window.removeEventListener(ACTIVE_BEAT_EVENT, onActiveBeat)
+  }, [moduleId, currentSection?.section_id])
+
+  // Reset whiteboard highlight when switching sections
+  useEffect(() => {
+    setActiveBeatState({ beatIdx: null, masteredBeatIds: [] })
+  }, [moduleId, currentSection?.section_id])
+
+  // Apply .classroom-beat-active / .classroom-beat-done classes & scroll active beat into view
+  useEffect(() => {
+    const container = document.getElementById('section-reading-content')
+    if (!container) return
+    const nodes = Array.from(container.querySelectorAll<HTMLElement>('[data-beat-idx]'))
+    if (nodes.length === 0) return
+
+    const masteredSet = new Set(activeBeatState.masteredBeatIds)
+    let firstActiveEl: HTMLElement | null = null
+
+    for (const el of nodes) {
+      const idxAttr = el.getAttribute('data-beat-idx')
+      const idx = idxAttr !== null ? Number(idxAttr) : -1
+      const isActive = activeBeatState.beatIdx !== null && idx === activeBeatState.beatIdx
+      const isMastered = idx >= 0 && masteredSet.has(`b${idx}`)
+
+      el.classList.toggle('classroom-beat-active', isActive)
+      el.classList.toggle('classroom-beat-done', isMastered && !isActive)
+      if (isActive && !firstActiveEl) firstActiveEl = el
+    }
+
+    if (firstActiveEl) {
+      firstActiveEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [contentHtml, activeBeatState])
 
   // Handle AnimFactory initialization and extraction
   useEffect(() => {
@@ -1232,10 +1282,12 @@ export default function CourseLessonPage() {
                       />
                     ) : null}
                     <div
+                      id="section-reading-content"
                       className="section-content-html"
                       dangerouslySetInnerHTML={{
                         __html: DOMPurify.sanitize(contentHtml, {
                           USE_PROFILES: { html: true, svg: true, svgFilters: true },
+                          ADD_ATTR: ['data-beat-idx'],
                         }),
                       }}
                     />

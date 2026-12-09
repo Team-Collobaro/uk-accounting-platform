@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getSectionTeachingPoints } from '@/lib/courseHtml'
-import { createServerSupabaseClient } from '@/lib/supabase-server'
+import { getSectionLessonPlan } from '@/lib/lessonBeats'
+import { parseSavedClassroomState } from '@/lib/classroomEngine'
+import { createServerSupabaseClient, supabaseAdmin } from '@/lib/supabase-server'
 import { canAccessModule, previousModuleId } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
+import type { ChatMessage } from '@/types'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
   const moduleId = req.nextUrl.searchParams.get('moduleId')
@@ -22,13 +27,61 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    const tps = getSectionTeachingPoints(moduleId, sectionId)
+    const plan = getSectionLessonPlan(moduleId, sectionId)
+
+    // Restore persisted classroom state + active conversation if student is resuming this section
+    let savedState = null
+    let savedSession: { id: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> } | null = null
+
+    try {
+      const { data: secRow } = await supabaseAdmin
+        .from('section_progress')
+        .select('teaching_points, status')
+        .eq('student_id', user.id)
+        .eq('module_id', moduleId)
+        .eq('section_id', sectionId)
+        .maybeSingle()
+
+      if (secRow?.teaching_points) {
+        const parsed = parseSavedClassroomState(secRow.teaching_points, plan.beats.length)
+        if (parsed && parsed.phase !== 'COMPLETE') {
+          savedState = parsed
+          if (parsed.sessionId) {
+            const { data: sessionRow } = await supabaseAdmin
+              .from('tutor_sessions')
+              .select('id, messages')
+              .eq('id', parsed.sessionId)
+              .eq('student_id', user.id)
+              .maybeSingle()
+
+            if (sessionRow?.messages && Array.isArray(sessionRow.messages) && sessionRow.messages.length > 0) {
+              const msgs = (sessionRow.messages as ChatMessage[])
+                .slice(-24)
+                .map((m) => ({ role: m.role, content: m.content }))
+              savedSession = { id: sessionRow.id as string, messages: msgs }
+            }
+          }
+        }
+      }
+    } catch {
+      // If section_progress cannot be queried, start fresh gracefully
+    }
+
     return NextResponse.json({
-      points: tps.map(p => p.title),
-      pointContents: tps.map(p => p.content),
+      beats: plan.beats.map(({ id, index, title, kind, keyFacts }) => ({
+        id,
+        index,
+        title,
+        kind,
+        keyFacts,
+      })),
+      points: plan.beats.map((b) => b.title),
+      pointContents: plan.beats.map((b) => b.content),
+      savedState,
+      savedSession,
     })
   } catch (err) {
     console.error('teaching-points route error:', err)
-    return NextResponse.json({ points: [], pointContents: [] })
+    return NextResponse.json({ beats: [], points: [], pointContents: [], savedState: null, savedSession: null })
   }
 }
