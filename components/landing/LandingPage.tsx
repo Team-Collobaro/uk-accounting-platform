@@ -651,16 +651,13 @@ export default function LandingPage() {
 
         {/* ── UKATI Desktop App (Windows & Apple macOS) ── */}
         <section id="desktop-app" className="lp-section lp-section-alt" aria-labelledby="desktop-app-title">
-          <div className="lp-container">
-            <div className="lp-section-head center lp-reveal">
-              <span className="lp-eyebrow">UKATI Desktop · v{desktopAppDownload.version}</span>
+          <div className="lp-container" style={{ maxWidth: 920 }}>
+            <div className="lp-section-head center lp-reveal" style={{ marginBottom: 36 }}>
+              <span className="lp-eyebrow">Desktop App · v{desktopAppDownload.version}</span>
               <h2 id="desktop-app-title" className="lp-h2">
-                Download the <span className="lp-gold-text">UKATI Desktop App</span>
+                Download <span className="lp-gold-text">UKATI Desktop</span>
               </h2>
-              <p className="lp-lead">
-                Choose your operating system below. Every Windows and Apple macOS version includes all 3 UKATI courses,
-                the Real-Classroom AI Tutor, Welcome Back / Learn Again resume, and native Exam Lockdown Mode.
-              </p>
+              <p className="lp-lead">Available for Windows and Apple macOS.</p>
             </div>
 
             <div className="lp-desktop-grid lp-reveal">
@@ -674,16 +671,10 @@ export default function LandingPage() {
                   </div>
                   <div>
                     <h3>Windows</h3>
-                    <p>Windows 10 &amp; Windows 11 (64-bit)</p>
+                    <p>Windows 10 &amp; 11 · 64-bit</p>
                   </div>
                   <span className="lp-mock-chip lp-chip-ok">v{desktopAppDownload.windows.x64.version}</span>
                 </div>
-
-                <ul className="lp-desktop-points">
-                  <li><Check size={16} aria-hidden="true" /> Native Windows Exam Lockdown &amp; capture protection</li>
-                  <li><Check size={16} aria-hidden="true" /> All 3 courses, Real-Classroom AI Tutor &amp; fast voice</li>
-                  <li><Check size={16} aria-hidden="true" /> Lightweight NSIS installer ({desktopAppDownload.windows.x64.sizeLabel})</li>
-                </ul>
 
                 <div className="lp-desktop-actions">
                   <a
@@ -691,10 +682,10 @@ export default function LandingPage() {
                     download={desktopAppDownload.windows.x64.fileName}
                     className="lp-btn lp-btn-gold"
                     id="landing-download-windows"
-                    aria-label={`Download UKATI Desktop v${desktopAppDownload.windows.x64.version} for Windows 64-bit`}
+                    aria-label={`Download UKATI Desktop v${desktopAppDownload.windows.x64.version} for Windows`}
                   >
                     <Download size={17} aria-hidden="true" />
-                    Windows 64-bit (v{desktopAppDownload.windows.x64.version})
+                    Download for Windows
                   </a>
                 </div>
               </article>
@@ -709,16 +700,10 @@ export default function LandingPage() {
                   </div>
                   <div>
                     <h3>Apple macOS</h3>
-                    <p>Apple Silicon (M1–M4) &amp; Intel Macs</p>
+                    <p>macOS 11+ · Apple Silicon &amp; Intel</p>
                   </div>
                   <span className="lp-mock-chip lp-chip-ok">v{desktopAppDownload.apple.appleSilicon.version}</span>
                 </div>
-
-                <ul className="lp-desktop-points">
-                  <li><Check size={16} aria-hidden="true" /> Native macOS Speech Recognition &amp; Kiosk Lockdown</li>
-                  <li><Check size={16} aria-hidden="true" /> Separate optimised builds for Apple Silicon &amp; Intel</li>
-                  <li><Check size={16} aria-hidden="true" /> Requires macOS 11 Big Sur or later</li>
-                </ul>
 
                 <div className="lp-desktop-actions two-col">
                   <a
@@ -729,7 +714,7 @@ export default function LandingPage() {
                     aria-label={`Download UKATI Desktop v${desktopAppDownload.apple.appleSilicon.version} for Apple Silicon Mac`}
                   >
                     <Download size={16} aria-hidden="true" />
-                    Apple Silicon ({desktopAppDownload.apple.appleSilicon.sizeLabel})
+                    Apple Silicon
                   </a>
                   <a
                     href={desktopAppDownload.apple.intel.url}
@@ -739,16 +724,15 @@ export default function LandingPage() {
                     aria-label={`Download UKATI Desktop v${desktopAppDownload.apple.intel.version} for Intel Mac`}
                   >
                     <Download size={16} aria-hidden="true" />
-                    Intel Mac ({desktopAppDownload.apple.intel.sizeLabel})
+                    Intel Mac
                   </a>
                 </div>
               </article>
             </div>
 
             <div className="lp-desktop-footer lp-reveal">
-              <Link href="/download" className="lp-btn lp-btn-ghost" id="landing-all-downloads">
-                <Laptop size={17} aria-hidden="true" />
-                Installation guide &amp; version history <ArrowRight size={16} aria-hidden="true" />
+              <Link href="/download" className="lp-btn lp-btn-text" id="landing-all-downloads">
+                Setup guide <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>
           </div>

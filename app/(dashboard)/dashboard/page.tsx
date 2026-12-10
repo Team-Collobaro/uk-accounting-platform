@@ -1106,7 +1106,7 @@ export default function DashboardPage() {
                 </span>
               </div>
               <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
-                Download for Windows or Apple macOS — includes all 3 courses, Real-Classroom AI Tutor, Welcome Back resume, and native Exam Lockdown.
+                Available for Windows and Apple macOS.
               </p>
             </div>
           </div>
