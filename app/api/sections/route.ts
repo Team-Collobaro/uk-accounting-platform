@@ -3,10 +3,12 @@ import { getRawModule } from '@/lib/courseCatalogData'
 import explainers from '@/lib/explainers.json'
 import sectionExplainers from '@/lib/section-explainers.json'
 import type { StoredExplainer } from '@/lib/explainer'
-import { createServerSupabaseClient } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
+import { supabaseAdmin } from '@/lib/supabase-server'
 import { checkModuleAccess } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
 import { getCourseForModule, getPartForModule } from '@/lib/courses'
+import { deriveModuleReturnState } from '@/lib/moduleReturnState'
 
 const sectionVideos = sectionExplainers as unknown as Record<string, StoredExplainer>
 
@@ -17,11 +19,32 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
-    const access = await checkModuleAccess(user.id, moduleId)
+    const [access, secProgressRes, modProgressRes, quizResultsRes] = await Promise.all([
+      checkModuleAccess(user.id, moduleId),
+      supabaseAdmin
+        .from('section_progress')
+        .select('section_id, status, teaching_point_idx, teaching_points, updated_at')
+        .eq('student_id', user.id)
+        .eq('module_id', moduleId),
+      supabaseAdmin
+        .from('module_progress')
+        .select('status, quiz_score, completed_at')
+        .eq('student_id', user.id)
+        .eq('module_id', moduleId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('quiz_results')
+        .select('score, total, percentage, passed, weak_areas, completed_at')
+        .eq('student_id', user.id)
+        .eq('module_id', moduleId)
+        .order('completed_at', { ascending: false })
+        .limit(5),
+    ])
+
     if (!access.allowed) {
       return NextResponse.json(
         {
@@ -64,6 +87,13 @@ export async function GET(req: NextRequest) {
       explainer: sectionVideos[`${moduleId}/${s.id}`]?.scenes ?? null,
     }))
 
+    const returnState = deriveModuleReturnState({
+      sections,
+      sectionProgress: secProgressRes.data ?? [],
+      moduleProgress: modProgressRes.data ?? null,
+      quizResults: quizResultsRes.data ?? [],
+    })
+
     return NextResponse.json({
       courseId: course?.id ?? rawModule.courseId ?? 'uk-accounting',
       courseTitle: course?.title ?? 'UK Bookkeeping, Accounting & Taxation',
@@ -80,6 +110,7 @@ export async function GET(req: NextRequest) {
       animScenes: rawModule.animScenes || null,
       explainer: (explainers as unknown as Record<string, StoredExplainer>)[moduleId]?.scenes ?? null,
       sections,
+      returnState,
     })
   } catch (err) {
     console.error('sections route error:', err)

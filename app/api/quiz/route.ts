@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient, supabaseAdmin } from '@/lib/supabase-server'
+import { supabaseAdmin } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { generateQuiz } from '@/lib/anthropic'
 import { logUsage } from '@/lib/costTracker'
 import {
@@ -18,6 +19,15 @@ export const maxDuration = 30
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items]
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy
+}
+
 function cleanHtmlToText(html: string): string {
   return (html || '')
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
@@ -35,12 +45,9 @@ function cleanHtmlToText(html: string): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const body = await req.json() as {
       moduleId: string
@@ -56,39 +63,57 @@ export async function POST(req: NextRequest) {
     if (!MODULE_ID_PATTERN.test(moduleId ?? '')) {
       return NextResponse.json({ error: 'A valid moduleId is required' }, { status: 400 })
     }
-    if (!await canAccessModule(user.id, moduleId)) {
+    const [hasAccess, priorAttemptsRes] = await Promise.all([
+      canAccessModule(user.id, moduleId),
+      supabaseAdmin
+        .from('quiz_results')
+        .select('id', { count: 'exact', head: true })
+        .eq('student_id', user.id)
+        .eq('module_id', moduleId),
+    ])
+
+    if (!hasAccess) {
       return NextResponse.json(
         { error: 'Complete the previous module assessment first', prerequisite: previousModuleId(moduleId) },
         { status: 403 }
       )
     }
 
+    const priorAttemptCount = priorAttemptsRes.count ?? 0
+    const isRetake = priorAttemptCount > 0
+
     const rawModule = getRawModule(moduleId)
     let questions: QuizQuestion[] = []
 
     // 1. Primary: Use pre-authored curated questions from courseDataRaw.json if present
+    // On retakes, shuffle both question order and A-D option order so students cannot memorize letter positions.
     if (rawModule?.quiz && Array.isArray(rawModule.quiz) && rawModule.quiz.length > 0) {
-      const takeCount = Math.min(requestedCount, rawModule.quiz.length)
-      const curatedCandidates = rawModule.quiz.slice(0, takeCount).map((q: any, idx: number) => {
+      const pool = isRetake ? shuffleArray(rawModule.quiz) : rawModule.quiz
+      const takeCount = Math.min(requestedCount, pool.length)
+      const curatedCandidates = pool.slice(0, takeCount).map((q: any, idx: number) => {
         const rawOptions = (q.options || []) as Array<{ text?: string; correct?: boolean } | string>
-        const formattedOptions = rawOptions.map((opt, optIdx) => {
-          const text = typeof opt === 'string' ? opt : (opt.text || '')
-          return `${LETTERS[optIdx]}. ${text.trim()}`
-        })
-
-        const correctIdx = q.correctIndex !== undefined && q.correctIndex >= 0
+        const origCorrectIdx = q.correctIndex !== undefined && q.correctIndex >= 0
           ? q.correctIndex
           : rawOptions.findIndex((opt) => typeof opt === 'object' && opt?.correct === true)
-        const safeCorrectIdx = correctIdx >= 0 && correctIdx < formattedOptions.length ? correctIdx : 0
-        const correctChoice = LETTERS[safeCorrectIdx]
+        const safeOrigCorrectIdx = origCorrectIdx >= 0 && origCorrectIdx < rawOptions.length ? origCorrectIdx : 0
+
+        const taggedOptions = rawOptions.map((opt, optIdx) => ({
+          text: (typeof opt === 'string' ? opt : (opt.text || '')).trim(),
+          isCorrect: optIdx === safeOrigCorrectIdx,
+        }))
+        const orderedOptions = isRetake ? shuffleArray(taggedOptions) : taggedOptions
+
+        const formattedOptions = orderedOptions.map((opt, optIdx) => `${LETTERS[optIdx]}. ${opt.text}`)
+        const finalCorrectIdx = Math.max(0, orderedOptions.findIndex((opt) => opt.isCorrect))
+        const correctChoice = LETTERS[finalCorrectIdx]
 
         return {
           id: `q${idx + 1}`,
           question: q.question?.trim() || `Question ${idx + 1}`,
           options: formattedOptions,
           correct: correctChoice,
-          explanation: q.feedback?.trim() || `The correct answer is ${formattedOptions[safeCorrectIdx]}.`,
-          topic: rawModule.title || moduleTitle || moduleId,
+          explanation: q.feedback?.trim() || `The correct answer is ${formattedOptions[finalCorrectIdx]}.`,
+          topic: q.topic?.trim() || rawModule.title || moduleTitle || moduleId,
         }
       })
 
@@ -189,6 +214,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       attemptId: attempt.id,
       expiresAt: attempt.expires_at,
+      attemptNumber: priorAttemptCount + 1,
       questions: publicQuizQuestions(questions),
     })
   } catch (err: unknown) {
