@@ -101,7 +101,7 @@ export default function AntiCheatWrapper({
         setIsBlurredBySystem(true)
         setSystemWarning('Screenshots are not permitted on Knowledge Checks.')
         e.preventDefault()
-        navigator.clipboard?.writeText('')
+        navigator.clipboard?.writeText('').catch(() => {})
       }
 
       if (configRef.current.browserGuards.clipboardCopyProtection) {
@@ -159,8 +159,11 @@ export default function AntiCheatWrapper({
     }
 
     const hasMultipleMonitors = checkMultipleMonitors()
-    if (typeof window !== 'undefined' && window.screen) {
-      ;(window.screen as any).addEventListener('change', checkMultipleMonitors)
+    void hasMultipleMonitors
+    const screenTarget = typeof window !== 'undefined' ? (window.screen as unknown as Partial<EventTarget> | undefined) : undefined
+    const supportsScreenChange = typeof screenTarget?.addEventListener === 'function'
+    if (supportsScreenChange) {
+      screenTarget.addEventListener!('change', checkMultipleMonitors)
     }
 
     window.addEventListener('blur', handleBlur)
@@ -177,8 +180,8 @@ export default function AntiCheatWrapper({
       window.removeEventListener('keyup', handleKeyUp)
       document.removeEventListener('copy', handleCopy)
       document.removeEventListener('contextmenu', handleContextMenu)
-      if (typeof window !== 'undefined' && window.screen) {
-        ;(window.screen as any).removeEventListener('change', checkMultipleMonitors)
+      if (supportsScreenChange && typeof screenTarget?.removeEventListener === 'function') {
+        screenTarget.removeEventListener('change', checkMultipleMonitors)
       }
     }
   }, [systemWarning])
