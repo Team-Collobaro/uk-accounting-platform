@@ -20,7 +20,6 @@ import {
   desktopAppDownload,
   detectDesktopPlatform,
   getRecommendedBuild,
-  type DesktopInstallerBuild,
   type DetectedDesktopOs,
 } from '@/lib/desktopAppDownload'
 import { mobileAppDownload } from '@/lib/mobileAppDownload'
@@ -54,8 +53,9 @@ interface NavigatorWithUAData extends Navigator {
 export default function DesktopDownloadPage() {
   const clientKind = useClientKind()
   const [detectedOs, setDetectedOs] = useState<DetectedDesktopOs>('unknown')
-  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [copiedMacCmd, setCopiedMacCmd] = useState(false)
   const [liveStatus, setLiveStatus] = useState('')
+  const macFixCommand = 'xattr -cr /Applications/UKATI.app'
 
   useEffect(() => {
     const nav = navigator as NavigatorWithUAData
@@ -82,15 +82,14 @@ export default function DesktopDownloadPage() {
 
   const recommended = getRecommendedBuild(detectedOs)
 
-  async function handleCopySha(build: DesktopInstallerBuild) {
-    if (!build.sha256) return
+  async function handleCopyMacCommand() {
     try {
-      await navigator.clipboard.writeText(build.sha256)
-      setCopiedId(build.id)
-      setLiveStatus(`Copied SHA-256 checksum for ${build.fileName}.`)
-      window.setTimeout(() => setCopiedId((prev) => (prev === build.id ? null : prev)), 2500)
+      await navigator.clipboard.writeText(macFixCommand)
+      setCopiedMacCmd(true)
+      setLiveStatus('Copied macOS first-launch Terminal command.')
+      window.setTimeout(() => setCopiedMacCmd(false), 2500)
     } catch {
-      setLiveStatus('Could not copy checksum automatically. Select and copy the hash manually.')
+      setLiveStatus('Could not copy automatically. Select and copy the command manually.')
     }
   }
 
@@ -235,28 +234,6 @@ export default function DesktopDownloadPage() {
                           <Download size={17} aria-hidden="true" />
                           Download Windows v{build.version}
                         </a>
-                        {build.sha256 && (
-                          <div className="dl-sha-row">
-                            <span>SHA-256:</span>
-                            <code title={build.sha256}>{build.sha256.slice(0, 14)}…</code>
-                            <button
-                              type="button"
-                              className="dl-copy-btn"
-                              onClick={() => handleCopySha(build)}
-                              aria-label={`Copy SHA-256 checksum for ${build.fileName}`}
-                            >
-                              {copiedId === build.id ? (
-                                <>
-                                  <Check size={13} aria-hidden="true" /> Copied
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={13} aria-hidden="true" /> Copy
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        )}
                       </div>
                     </div>
                   )
@@ -310,28 +287,6 @@ export default function DesktopDownloadPage() {
                         <Download size={17} aria-hidden="true" />
                         Download {build.id === 'macos-arm64' ? 'Apple Silicon' : 'Intel Mac'} v{build.version}
                       </a>
-                      {build.sha256 && (
-                        <div className="dl-sha-row">
-                          <span>SHA-256:</span>
-                          <code title={build.sha256}>{build.sha256.slice(0, 14)}…</code>
-                          <button
-                            type="button"
-                            className="dl-copy-btn"
-                            onClick={() => handleCopySha(build)}
-                            aria-label={`Copy SHA-256 checksum for ${build.fileName}`}
-                          >
-                            {copiedId === build.id ? (
-                              <>
-                                <Check size={13} aria-hidden="true" /> Copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy size={13} aria-hidden="true" /> Copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
                     </div>
                   </div>
                 ))}
@@ -401,6 +356,30 @@ export default function DesktopDownloadPage() {
                       <li key={step}>{step}</li>
                     ))}
                   </ol>
+                  <div className="dl-cmd-box">
+                    <div className="dl-cmd-label">
+                      If macOS shows &ldquo;UKATI.app is damaged&rdquo; or &ldquo;cannot be verified&rdquo;, run once in Terminal after moving UKATI to Applications:
+                    </div>
+                    <div className="dl-cmd-row">
+                      <code>{macFixCommand}</code>
+                      <button
+                        type="button"
+                        className="dl-copy-btn"
+                        onClick={handleCopyMacCommand}
+                        aria-label="Copy macOS Terminal command"
+                      >
+                        {copiedMacCmd ? (
+                          <>
+                            <Check size={13} aria-hidden="true" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={13} aria-hidden="true" /> Copy command
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </details>
 

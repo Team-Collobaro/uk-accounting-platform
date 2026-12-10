@@ -748,7 +748,7 @@ export default function LandingPage() {
             <div className="lp-desktop-footer lp-reveal">
               <Link href="/download" className="lp-btn lp-btn-ghost" id="landing-all-downloads">
                 <Laptop size={17} aria-hidden="true" />
-                Install guide, SHA-256 verification &amp; version history <ArrowRight size={16} aria-hidden="true" />
+                Installation guide &amp; version history <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </div>
           </div>

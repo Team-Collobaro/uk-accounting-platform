@@ -441,6 +441,38 @@
   gap: 10px;
 }
 
+.dl-cmd-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--lp-surface);
+  border: 1px solid var(--lp-border-strong);
+  display: grid;
+  gap: 10px;
+}
+
+.dl-cmd-label {
+  font-size: 13px;
+  color: var(--lp-ink-soft);
+}
+
+.dl-cmd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dl-cmd-row code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--lp-surface-hover);
+  color: var(--lp-ink);
+}
+
 .dl-changelog-list {
   display: grid;
   gap: 18px;
