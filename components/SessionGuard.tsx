@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { createClientComponentClient } from '@/lib/supabase'
+import { apiFetch } from '@/lib/apiClient'
 import { ShieldAlert } from 'lucide-react'
 
 const COUNTDOWN_SECONDS = 5
@@ -138,7 +139,7 @@ export default function SessionGuard() {
       async function sendHeartbeat() {
         if (isKickingOutRef.current) return
         try {
-          const res = await fetch('/api/session/heartbeat', {
+          const res = await apiFetch('/api/session/heartbeat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ platform: 'web', sessionId: mySessionId }),

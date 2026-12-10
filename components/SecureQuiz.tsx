@@ -5,6 +5,7 @@ import Link from 'next/link'
 import type { PublicQuizQuestion } from '@/types'
 import { COURSE_BY_ID, type CourseId } from '@/lib/courses'
 import ExamTools from '@/components/ExamTools'
+import { apiFetch } from '@/lib/apiClient'
 import './SecureQuiz.css'
 
 interface QuizResult {
@@ -12,6 +13,7 @@ interface QuizResult {
   total: number
   percentage: number
   passed: boolean
+  weakAreas?: string[]
   certificateEarned?: boolean
   certificateCourseTitle?: string | null
   unlockedCourseId?: CourseId | null
@@ -23,9 +25,18 @@ interface SecureQuizProps {
   moduleTitle: string
   alreadyPassed: boolean
   onPassed: () => void
+  onReviewWithTutor?: (weakAreas: string[]) => void
+  onRestartModule?: () => void
 }
 
-export default function SecureQuiz({ moduleId, moduleTitle, alreadyPassed, onPassed }: SecureQuizProps) {
+export default function SecureQuiz({
+  moduleId,
+  moduleTitle,
+  alreadyPassed,
+  onPassed,
+  onReviewWithTutor,
+  onRestartModule,
+}: SecureQuizProps) {
   const [attemptId, setAttemptId] = useState<string | null>(null)
   const [questions, setQuestions] = useState<PublicQuizQuestion[]>([])
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -40,7 +51,7 @@ export default function SecureQuiz({ moduleId, moduleTitle, alreadyPassed, onPas
     setResult(null)
     setAnswers({})
     try {
-      const response = await fetch('/api/quiz', {
+      const response = await apiFetch('/api/quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ moduleId, moduleTitle, count: 10 }),
@@ -61,7 +72,7 @@ export default function SecureQuiz({ moduleId, moduleTitle, alreadyPassed, onPas
     setSubmitting(true)
     setError('')
     try {
-      const response = await fetch('/api/quiz/submit', {
+      const response = await apiFetch('/api/quiz/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ attemptId, answers }),
@@ -97,6 +108,64 @@ export default function SecureQuiz({ moduleId, moduleTitle, alreadyPassed, onPas
             <p className="secure-quiz-copy">
               You answered {result.score} of {result.total} questions correctly. A score of 70% is required.
             </p>
+            {!result.passed && (onReviewWithTutor || onRestartModule) && (
+              <div
+                style={{
+                  margin: '16px auto 20px',
+                  maxWidth: 540,
+                  padding: '16px 20px',
+                  borderRadius: 12,
+                  background: 'rgba(79, 179, 196, 0.08)',
+                  border: '1px solid rgba(79, 179, 196, 0.35)',
+                  textAlign: 'left',
+                }}
+              >
+                <p style={{ margin: '0 0 6px', fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
+                  Need a quick recap before your next attempt?
+                </p>
+                <p style={{ margin: '0 0 12px', fontSize: 13, lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+                  Alex can walk through the exact concepts you missed, or take you through this module from the beginning. Your next attempt will feature freshly shuffled questions.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {onReviewWithTutor && (
+                    <button
+                      type="button"
+                      onClick={() => onReviewWithTutor(result.weakAreas ?? [])}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: 'var(--accent)',
+                        color: '#091820',
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Review missed topics with Alex →
+                    </button>
+                  )}
+                  {onRestartModule && (
+                    <button
+                      type="button"
+                      onClick={onRestartModule}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border-medium)',
+                        background: 'transparent',
+                        color: 'var(--text-primary)',
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Learn this module again
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             {(result.certificateEarned || result.unlockedCourseId) && (
               <div
                 style={{

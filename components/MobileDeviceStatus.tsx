@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
+import { apiFetch } from '@/lib/apiClient'
 
 type Status = 'not_linked' | 'paired' | 'reconnecting' | 'live' | 'degraded' | 'technical_issue'
 
@@ -106,7 +107,7 @@ export default function MobileDeviceStatus({ sessionId, onStatusChange, onViolat
       const restoreOpenIncidents = async () => {
         if (incidentPollingStoppedRef.current) return
         try {
-          const res = await fetch(`/api/proctor-session/event?sessionId=${encodeURIComponent(sessionId)}`)
+          const res = await apiFetch(`/api/proctor-session/event?sessionId=${encodeURIComponent(sessionId)}`)
           // Incident history is supplementary. The authoritative session poll
           // below owns invalidation so an event-store or query failure cannot
           // replace a session that is still paired to the phone.
@@ -370,7 +371,7 @@ export default function MobileDeviceStatus({ sessionId, onStatusChange, onViolat
       // BUG 3 FIX: Poll session status on mount to catch 'paired' before first heartbeat
       const pollForPairing = async () => {
         try {
-          const res = await fetch(`/api/proctor-session?sessionId=${encodeURIComponent(sessionId)}`)
+          const res = await apiFetch(`/api/proctor-session?sessionId=${encodeURIComponent(sessionId)}`)
           if ([403, 404, 410].includes(res.status)) {
             stopPairingPoller()
             invalidateSession('The previous mobile monitoring session expired. A new QR code has been generated.')
@@ -605,7 +606,7 @@ export default function MobileDeviceStatus({ sessionId, onStatusChange, onViolat
 
     setMonitoringStart('starting')
     try {
-      const response = await fetch('/api/proctor-session', {
+      const response = await apiFetch('/api/proctor-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'start', sessionId }),
