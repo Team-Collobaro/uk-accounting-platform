@@ -46,6 +46,10 @@ function fail() {
 }
 
 export function startLocalTts(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    // Pre-warm OS voices so fallback native British voices (e.g. macOS Daniel/Arthur) have 0ms lookup
+    try { window.speechSynthesis.getVoices() } catch { /* ignore */ }
+  }
   if (worker || status === 'failed' || !deviceCanTryLocalTts()) return
   try {
     worker = new Worker('/kokoro-worker.js', { type: 'module' })
@@ -70,9 +74,11 @@ export function startLocalTts(): void {
       pending.delete(m.id)
       if (!resolve) return
       if (m.error || !m.blob) { resolve(null); return }
-      // Hopelessly slow (several times slower than speech, repeatedly)? Give up. Merely slow still sounds better than the browser voice.
-      slowStreak = m.ms / 1000 > m.seconds * 3 ? slowStreak + 1 : 0
-      if (slowStreak >= 5) { fail(); resolve(URL.createObjectURL(m.blob)); return }
+      // If CPU WASM cannot keep pace with real-time speech (two consecutive slow clips),
+      // switch promptly to the instant on-device OS voice instead of delaying every sentence.
+      const isTooSlow = m.ms / 1000 > Math.max(1.8, m.seconds * 1.4)
+      slowStreak = isTooSlow ? slowStreak + 1 : 0
+      if (slowStreak >= 2) { fail(); resolve(URL.createObjectURL(m.blob)); return }
       resolve(URL.createObjectURL(m.blob))
     }
   }
@@ -80,12 +86,24 @@ export function startLocalTts(): void {
   worker.postMessage({ type: 'init' })
 }
 
-/** Returns an object URL for a WAV of `text`, or null when the local voice is not ready. */
+const LOCAL_SPEAK_TIMEOUT_MS = 4500
+
+/** Returns an object URL for a WAV of `text`, or null when the local voice is not ready or times out. */
 export function localSpeak(text: string): Promise<string | null> {
   if (status !== 'ready' || !worker) return Promise.resolve(null)
   const id = nextId++
   return new Promise((resolve) => {
-    pending.set(id, resolve)
+    const timer = setTimeout(() => {
+      if (!pending.has(id)) return
+      pending.delete(id)
+      slowStreak += 1
+      if (slowStreak >= 2) fail()
+      resolve(null)
+    }, LOCAL_SPEAK_TIMEOUT_MS)
+    pending.set(id, (url) => {
+      clearTimeout(timer)
+      resolve(url)
+    })
     worker!.postMessage({ type: 'speak', id, text, voice: LOCAL_VOICE })
   })
 }
@@ -99,7 +117,10 @@ export function pickBrowserVoice(): SpeechSynthesisVoice | undefined {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined
   const gb = window.speechSynthesis.getVoices().filter((v) => /^en[-_]GB$/i.test(v.lang))
   const male = /\b(george|ryan|daniel|arthur|oliver|thomas|male)\b/i
-  return gb.find((v) => v.localService && male.test(v.name))
+  const enhanced = /\b(enhanced|premium|neural|siri)\b/i
+  return gb.find((v) => v.localService && enhanced.test(v.name) && male.test(v.name))
+    ?? gb.find((v) => v.localService && male.test(v.name))
+    ?? gb.find((v) => v.localService && enhanced.test(v.name))
     ?? gb.find((v) => v.localService)
     ?? gb.find((v) => male.test(v.name))
     ?? gb[0]

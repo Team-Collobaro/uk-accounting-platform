@@ -23,6 +23,15 @@ async function loadModel(KokoroTTS, device) {
   })
 }
 
+async function warmupModel() {
+  try {
+    // Eliminate the 1-2s first-inference ONNX/WASM JIT stall before the student's first tutor turn
+    await tts.generate('Hi.', { voice: 'bm_george', speed: 1 })
+  } catch {
+    // Warmup is best-effort only
+  }
+}
+
 async function load() {
   const { KokoroTTS } = await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm')
   let gpu = false
@@ -33,6 +42,7 @@ async function load() {
     try {
       tts = await loadModel(KokoroTTS, 'webgpu')
       activeDevice = 'webgpu'
+      await warmupModel()
       return activeDevice
     } catch {
       // Fall back to WASM if WebGPU session creation fails
@@ -40,6 +50,7 @@ async function load() {
   }
   tts = await loadModel(KokoroTTS, 'wasm')
   activeDevice = 'wasm'
+  await warmupModel()
   return activeDevice
 }
 

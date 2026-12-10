@@ -75,6 +75,8 @@ export async function* tutorStream(params: {
 
   const isAutoStart = message === '__AUTO_START__' || message === '__EXPLAINER_DONE__'
   const isSilenceCheckin = message === '__SILENCE_CHECKIN__'
+  const isResumeRecap = message === '__RESUME_RECAP__'
+  const isWeakReview = message === '__WEAK_REVIEW__'
   const sectionLabel = currentSection ? `${currentSection.sectionId} — ${currentSection.sectionTitle}` : mod.title
   const completedLabel = completedSections.length > 0 ? `Completed so far: ${completedSections.join(', ')}` : 'No sections completed yet'
   const pointLabel = teachingPointTitle ?? null
@@ -215,6 +217,10 @@ ${ragContext.slice(0, 1400)}`
     ? (explainerRecap ? "I've watched the video overview. Please begin the lesson." : 'Please begin the lesson.')
     : isSilenceCheckin
     ? '(The student has been quietly thinking for ~18 seconds without replying yet. Check in gently.)'
+    : isResumeRecap
+    ? "(I'm back to resume this lesson where I left off. Please welcome me back with a quick recap and pick up from our current step.)"
+    : isWeakReview
+    ? '(I want to review the areas I missed on the Knowledge Check before my next attempt. Please guide me through the key traps.)'
     : message
 
   const systemPrompt = `You are Alex, a patient ${personaRole} teacher working one-to-one with ${student.name}. Behave like a real, experienced teacher sitting beside the student, not like a chatbot. Most of what you say is read aloud, so talk the way a good teacher speaks in person: short turns, one idea at a time, then hand the turn back to the student.

@@ -48,6 +48,8 @@ export type TutorDirectiveKind =
   | 'repeat_slowly'
   | 'give_hint'
   | 'silence_checkin'
+  | 'resume_checkin'
+  | 'weak_area_review'
   | 'complete_section'
 
 export interface ClassroomTransition {
@@ -105,6 +107,7 @@ export function parseSavedClassroomState(raw: unknown, totalBeats: number): Clas
 }
 
 const SKIP_ONLY_RE = /^(?:ok(?:ay)?|k|yes|yeah|yep|sure|continue|next|move on|skip|go on|go ahead|got it|understood|i understand|ready|i(?:'| a)?m ready|please continue|i understand\.?\s*i am ready,?\s*please continue\.?)[.!?\s]*$/i
+const READY_OPEN_RE = /^(?:ok(?:ay)?|k|yes|yeah|yep|sure|continue|next|go on|go ahead|let'?s go|let'?s start|let'?s continue|start|begin|ready|i(?:'| a)?m ready(?:,?\s*(?:let'?s\s+(?:go|start|continue)|please continue))?|sounds good|got it)[.!?\s]*$/i
 const REPEAT_RE = /^(?:repeat|repeat that|say that again|can you repeat|could you repeat|slower|slow down|more slowly|pardon|what did you say)/i
 const HINT_RE = /^(?:(?:can|could)\s+(?:you\s+give me|i\s+have)\s+(?:a\s+)?|give me\s+(?:a\s+)?|need\s+(?:a\s+)?|a\s+)?(?:hint|clue)\b/i
 const CONFUSED_RE = /\b(give up|too hard|too difficult|don'?t (get|understand|know)|do not (get|understand|know)|confus|i'?m lost|no idea|stuck|makes no sense|explain (?:that )?(?:simply|differently|again)|another way)\b/i
@@ -155,6 +158,16 @@ export function classifyFastIntent(message: string, waitingForAnswer: boolean): 
     }
   }
 
+  if (!waitingForAnswer && READY_OPEN_RE.test(trimmed)) {
+    return {
+      intent: 'ready',
+      understood: false,
+      attempted: false,
+      whatStudentDid: 'Indicated readiness to continue.',
+      missingConcept: null,
+    }
+  }
+
   if (CONFUSED_RE.test(trimmed) && trimmed.length < 90 && !trimmed.includes('£') && !/\d/.test(trimmed)) {
     return {
       intent: 'confused',
@@ -188,42 +201,24 @@ export async function evaluateStudentReply(params: {
 
   const referenceContent =
     phase === 'WRAP_RECALL'
-      ? allBeats.map((b, i) => `${i + 1}. ${b.title}: ${b.keyFacts.join(', ') || b.content.slice(0, 220)}`).join('\n')
+      ? allBeats.map((b, i) => `${i + 1}. ${b.title}: ${b.keyFacts.join(', ') || b.content.slice(0, 160)}`).join('\n')
       : activeBeat
-      ? `TOPIC: ${activeBeat.title}\nKEY FACTS: ${activeBeat.keyFacts.join('; ') || 'see content'}\nCONTENT:\n${activeBeat.content.slice(0, 1400)}`
+      ? `TOPIC: ${activeBeat.title}\nKEY FACTS: ${activeBeat.keyFacts.join('; ') || 'see content'}\nCONTENT: ${activeBeat.content.slice(0, 800)}`
       : ''
 
-  const judgePrompt = `You are a strict classroom assessment judge for a UK accounting teacher.
-Evaluate ONLY the student's latest reply against the tutor's last question and the lesson content.
-
-LESSON CONTENT:
+  const judgePrompt = `Strict UK accounting classroom judge. Evaluate ONLY the student's reply against LESSON and TUTOR.
+LESSON:
 ${referenceContent}
-
-TUTOR'S LAST MESSAGE:
-${lastTutorMessage.slice(0, 800)}
-
-STUDENT'S REPLY:
-${studentMessage.slice(0, 800)}
-
-Classify the student's reply and return ONLY a valid JSON object (no markdown, no explanation):
-{
-  "intent": "answer" | "question" | "repeat" | "skip_attempt" | "ready" | "confused" | "hint_request",
-  "understood": true or false,
-  "attempted": true or false,
-  "whatStudentDid": "1 short factual sentence describing what the student said or calculated",
-  "missingConcept": "specific missing/wrong fact from LESSON CONTENT, or null if understood"
-}
-
-Rules:
-- If the student asks a genuine question about the topic (e.g. "Wait, what is...?", "Why does...?"), set intent="question", understood=false, attempted=false.
-- If the student tries to skip or just says "ok / next / got it / continue" when a question was asked, set intent="skip_attempt", understood=false, attempted=false.
-- If the student gives a substantive answer (even in rough everyday words or minor typos) that gets the core rule/number right according to LESSON CONTENT, set intent="answer", attempted=true, understood=true.
-- If the student gives an answer that is wrong, backwards, or misses the main rule/calculation, set intent="answer", attempted=true, understood=false, and state the exact mistake in whatStudentDid.`
+TUTOR: ${lastTutorMessage.slice(0, 480)}
+STUDENT: ${studentMessage.slice(0, 500)}
+Return ONLY minified JSON:
+{"intent":"answer"|"question"|"repeat"|"skip_attempt"|"ready"|"confused"|"hint_request","understood":boolean,"attempted":boolean,"whatStudentDid":"short phrase","missingConcept":"missing fact or null"}
+Rules: genuine topic question -> intent="question",understood=false,attempted=false. "ok/next/skip" when asked a question -> intent="skip_attempt",understood=false,attempted=false. Correct core rule/number (even rough wording) -> intent="answer",attempted=true,understood=true. Wrong/incomplete answer -> intent="answer",attempted=true,understood=false.`
 
   try {
     const response = await client.messages.create({
       model: CLAUDE_MODEL,
-      max_tokens: 180,
+      max_tokens: 120,
       ...NO_THINKING,
       messages: [{ role: 'user', content: judgePrompt }],
     })
@@ -327,6 +322,47 @@ export function transitionClassroomState(params: {
       },
       justMasteredBeat: null,
       activeBeat: state.phase === 'WRAP_RECALL' ? null : currentBeat,
+      evaluation: null,
+      sectionComplete: false,
+    }
+  }
+
+  // 2b. Spoken welcome-back recap (__RESUME_RECAP__) — never advances state!
+  if (message === '__RESUME_RECAP__') {
+    return {
+      directive: 'resume_checkin',
+      nextState: {
+        ...state,
+        phase: state.phase === 'WRAP_RECALL' ? 'WRAP_RECALL' : 'CHECK_ANSWER',
+        beatIdx: safeIdx,
+        totalBeats,
+        waitingForAnswer: true,
+        nudgeCount: 0,
+      },
+      justMasteredBeat: null,
+      activeBeat: state.phase === 'WRAP_RECALL' ? null : currentBeat,
+      evaluation: null,
+      sectionComplete: false,
+    }
+  }
+
+  // 2c. Targeted weak-area revision clinic after failed Knowledge Check (__WEAK_REVIEW__)
+  if (message === '__WEAK_REVIEW__') {
+    const startIdx = totalBeats > 0 ? Math.min(safeIdx, totalBeats - 1) : 0
+    const startBeat = totalBeats > 0 ? beats[startIdx] : null
+    return {
+      directive: 'weak_area_review',
+      nextState: {
+        ...state,
+        phase: 'CHECK_ANSWER',
+        beatIdx: startIdx,
+        totalBeats,
+        waitingForAnswer: true,
+        struggleCount: 0,
+        nudgeCount: 0,
+      },
+      justMasteredBeat: null,
+      activeBeat: startBeat,
       evaluation: null,
       sectionComplete: false,
     }
@@ -541,8 +577,9 @@ export function buildClassroomTaskPrompt(params: {
   transition: ClassroomTransition
   allBeats: LessonBeat[]
   explainerRecap?: string | null
+  weakTopicsFocus?: string[] | null
 }): string {
-  const { studentFirstName, sectionLabel, transition, allBeats, explainerRecap } = params
+  const { studentFirstName, sectionLabel, transition, allBeats, explainerRecap, weakTopicsFocus } = params
   const { directive, nextState, justMasteredBeat, activeBeat, evaluation } = transition
   const total = allBeats.length
   const stepLabel = activeBeat ? `Step ${activeBeat.index + 1} of ${total}: "${activeBeat.title}"` : sectionLabel
@@ -644,6 +681,32 @@ Maximum 2–3 short sentences.`
 - ${studentFirstName} has been quiet for ~18 seconds while thinking about your question.
 1. Check in warmly in 1–2 very short sentences: e.g. "Take your time, ${studentFirstName} — still working that one out, or would you like a small hint?"
 2. Do NOT move on, do NOT lecture, and do NOT give away the answer. STOP AND WAIT.`
+
+    case 'resume_checkin': {
+      const doneTitles = allBeats
+        .filter((b) => nextState.masteredBeatIds.includes(b.id))
+        .map((b) => b.title)
+      const recapBit = doneTitles.length > 0
+        ? `They already mastered: ${doneTitles.slice(-3).join(', ')}.`
+        : `They were partway through "${sectionLabel}".`
+      return `WELCOME BACK RESUME RECAP ON ${stepLabel}:
+- ${studentFirstName} just returned and chose to resume where they left off. ${recapBit}
+1. Greet ${studentFirstName} warmly ("Welcome back, ${studentFirstName}!") and recap in 1 short sentence where we paused (pointing to ${stepLabel}, highlighted on the left).
+2. Briefly refresh the core rule in 1 short sentence from ACTIVE BEAT CONTENT (${keyFactsLine || 'use key facts'}), then ask ONE clear check question to get rolling again.
+3. STOP AND WAIT for their answer. Maximum 3 short sentences.`
+    }
+
+    case 'weak_area_review': {
+      const focusLine = weakTopicsFocus && weakTopicsFocus.length > 0
+        ? `Missed topics from their recent Knowledge Check: ${weakTopicsFocus.join('; ')}.`
+        : `They recently missed the Knowledge Check (< 70%) on this module and want focused practice.`
+      return `TARGETED REVISION CLINIC ON ${stepLabel}:
+- ${focusLine}
+1. Welcome ${studentFirstName} warmly with zero judgement — say we'll tighten up the exact tricky areas together before they retake the assessment.
+2. Point to ${stepLabel} (highlighted on the left) and explain the core rule or trap clearly in 2 plain spoken sentences from ACTIVE BEAT CONTENT. ${keyFactsLine}
+3. Ask ONE focused practice question testing that exact rule, then STOP AND WAIT for ${studentFirstName}'s answer.
+Maximum 4 short sentences.`
+    }
 
     case 'complete_section':
       return `SECTION COMPLETE — ${studentFirstName} MASTERED ALL ${total} STEPS OF "${sectionLabel}":

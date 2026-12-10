@@ -321,35 +321,47 @@ export function decomposeSectionHtml(sectionTitle: string, contentHtml: string):
   }
 }
 
+const sectionPlanCache = new Map<string, DecomposedSection>()
+
 /**
  * Loads a module section from the unified course catalog and decomposes it into
- * ordered atomic teaching beats + DOM-annotated HTML.
+ * ordered atomic teaching beats + DOM-annotated HTML (cached in-memory per section).
  */
 export function getSectionLessonPlan(moduleId: string, sectionId: string): DecomposedSection {
+  const cacheKey = `${moduleId}/${sectionId}`
+  const cached = sectionPlanCache.get(cacheKey)
+  if (cached) return cached
+
   const rawModule = getRawModule(moduleId)
   const rawSection = rawModule?.sections?.find((s) => s.id === sectionId)
 
+  let result: DecomposedSection
   if (rawSection?.contentHtml && rawSection.contentHtml.trim().length > 0) {
-    return decomposeSectionHtml(rawSection.title || sectionId, rawSection.contentHtml)
+    result = decomposeSectionHtml(rawSection.title || sectionId, rawSection.contentHtml)
+  } else {
+    // Fallback to courseHtml text if a section has no pre-extracted HTML
+    const fallbackText = getSectionContent(moduleId, sectionId)
+    if (!fallbackText) {
+      result = { beats: [], annotatedHtml: '' }
+    } else {
+      const title = rawSection?.title || sectionId
+      result = {
+        beats: [
+          {
+            id: 'b0',
+            index: 0,
+            title: stripLeadingNumber(title) || title,
+            kind: 'concept',
+            content: fallbackText,
+            keyFacts: [],
+            blockCount: 1,
+          },
+        ],
+        annotatedHtml: '',
+      }
+    }
   }
 
-  // Fallback to courseHtml text if a section has no pre-extracted HTML
-  const fallbackText = getSectionContent(moduleId, sectionId)
-  if (!fallbackText) return { beats: [], annotatedHtml: '' }
-
-  const title = rawSection?.title || sectionId
-  return {
-    beats: [
-      {
-        id: 'b0',
-        index: 0,
-        title: stripLeadingNumber(title) || title,
-        kind: 'concept',
-        content: fallbackText,
-        keyFacts: [],
-        blockCount: 1,
-      },
-    ],
-    annotatedHtml: '',
-  }
+  sectionPlanCache.set(cacheKey, result)
+  return result
 }
