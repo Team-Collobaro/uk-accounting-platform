@@ -1,0 +1,94 @@
+/* Desktop (Tauri) dashboard content — scoped under .dd.
+   Colour tokens come from .student-shell (dashboard-shell.css), so dark and light
+   themes follow the existing theme handling. Nothing here targets other pages. */
+
+.dd { position: relative; max-width: 1040px; margin: 0 auto; padding: 32px 32px 56px; color: var(--text-primary); font-family: "Source Sans 3", system-ui, sans-serif; }
+.dd *, .dd *::before, .dd *::after { box-sizing: border-box; }
+
+.dd-eyebrow { margin: 0 0 6px; font: 700 11.5px/1.3 "Montserrat", system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--ac-cyan); }
+.dd-title { margin: 0 0 18px; font: 800 30px/1.15 "Montserrat", system-ui, sans-serif; letter-spacing: -.02em; color: var(--text-primary); }
+.dd-section-title { margin: 0; font: 700 16px/1.3 "Montserrat", system-ui, sans-serif; color: var(--text-primary); }
+
+.dd-courses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.dd-course-pill { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border-subtle); background: var(--card-bg); color: var(--text-primary); text-align: left; cursor: pointer; transition: border-color .2s, background .2s; }
+.dd-course-pill:hover { border-color: var(--border-medium); background: var(--bg-hover); }
+.dd-course-pill.is-active { border-color: var(--ac-cyan); background: var(--bg-elevated); }
+.dd-course-pill.is-locked { opacity: .82; }
+.dd-course-pill-top { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ac-cyan); }
+.dd-course-pill-top small { font: 700 10px/1 "Montserrat", system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.dd-course-pill-top em { font: 700 11px/1 "Montserrat", system-ui, sans-serif; font-style: normal; }
+.dd-course-pill strong { font: 700 14px/1.25 "Montserrat", system-ui, sans-serif; color: var(--text-primary); }
+.dd-course-pill-sub { font: 600 12px/1.2 "Source Sans 3", system-ui, sans-serif; color: var(--text-secondary); }
+
+.dd-hero { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 22px 24px; margin-bottom: 18px; border: 1px solid var(--border-medium); border-radius: 16px; background: var(--card-bg); }
+.dd-hero-body { flex: 1 1 320px; min-width: 0; }
+.dd-hero-title { margin: 0; font: 700 22px/1.25 "Montserrat", system-ui, sans-serif; color: var(--text-primary); }
+.dd-hero-meta { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: var(--text-secondary); }
+.dd-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.dd-hero-done { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.dd-hero-locked { border-color: color-mix(in srgb, var(--accent-cfo, #D97757) 40%, transparent); }
+.dd-hero-icon { color: var(--accent); flex-shrink: 0; }
+
+.dd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 11px 20px; border: 1px solid transparent; border-radius: 12px; font: 700 14.5px/1 "Montserrat", system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; }
+.dd-btn-primary { background: linear-gradient(135deg, #e2b547, #b88a22); color: #0a1a21; box-shadow: 0 6px 18px rgba(212, 165, 55, .22); }
+.dd-btn-primary:hover { box-shadow: 0 8px 24px rgba(212, 165, 55, .34); }
+.dd-btn-secondary { background: transparent; color: var(--text-primary); border-color: var(--border-medium); }
+.dd-btn-secondary:hover { background: var(--bg-hover); }
+.dd a:focus-visible, .dd button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.dd-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 26px; }
+.dd-stat { padding: 16px 18px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--card-bg); }
+.dd-stat-label { margin: 0 0 8px; font: 700 11px/1.3 "Montserrat", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+.dd-stat-value { margin: 0; font: 800 28px/1.1 "Montserrat", system-ui, sans-serif; color: var(--text-primary); }
+.dd-stat-value span { font: 600 15px/1.2 "Source Sans 3", system-ui, sans-serif; color: var(--text-secondary); }
+.dd-stat-empty { color: var(--text-secondary); }
+.dd-stat-note { margin-left: 6px; }
+
+.dd-bar { display: block; height: 6px; margin-top: 12px; border-radius: 6px; background: var(--bg-elevated); overflow: hidden; }
+.dd-bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--ac-cyan), var(--accent)); transition: width .6s ease; }
+.dd-bar-thin { height: 4px; margin: 0; grid-column: 1 / -1; }
+
+.dd-overview { padding: 20px 22px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--card-bg); }
+.dd-overview-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.dd-links { display: flex; gap: 6px; }
+.dd-links a { padding: 8px 12px; border-radius: 9px; font: 600 13.5px/1 "Montserrat", system-ui, sans-serif; color: var(--ac-cyan); text-decoration: none; }
+.dd-links a:hover { background: var(--bg-hover); text-decoration: underline; }
+.dd-parts-wrap { position: relative; }
+.dd-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
+.dd-parts.is-blurred { filter: blur(6px); user-select: none; pointer-events: none; opacity: .45; }
+.dd-lock-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; font: 700 13.5px/1.4 "Montserrat", system-ui, sans-serif; color: var(--text-primary); }
+.dd-parts li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 6px 12px; }
+.dd-part-name { min-width: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-part-name small { margin-right: 8px; font: 700 10.5px/1 "Montserrat", system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+.dd-part-count { font: 600 13px/1 "Source Sans 3", system-ui, sans-serif; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.dd-parts li.is-done .dd-part-count { color: var(--text-primary); font-weight: 800; }
+
+.dd-cert { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 14px 18px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 14px; background: var(--card-bg); color: var(--text-primary); }
+.dd-cert svg { color: var(--accent); flex-shrink: 0; }
+.dd-cert a { margin-left: auto; font: 700 13.5px/1 "Montserrat", system-ui, sans-serif; color: var(--ac-cyan); }
+
+.dd-error { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 22px 24px; border: 1px solid var(--danger-bd); border-radius: 16px; background: var(--danger-bg); color: var(--danger-text); }
+.dd-error > div { flex: 1 1 300px; }
+.dd-error svg { flex-shrink: 0; }
+.dd-error-title { margin: 0; font: 700 20px/1.25 "Montserrat", system-ui, sans-serif; color: inherit; }
+.dd-error .dd-hero-meta { color: inherit; }
+
+.dd-skel { border-radius: 14px; background: var(--bg-elevated); animation: dd-pulse 1.6s ease-in-out infinite; }
+.dd-skel-title { width: 280px; height: 34px; margin-bottom: 22px; }
+.dd-skel-hero { height: 96px; margin-bottom: 18px; }
+.dd-skel-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 26px; }
+.dd-skel-row .dd-skel { height: 92px; }
+.dd-skel-block { height: 220px; }
+@keyframes dd-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+.dd-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+@media (max-width: 860px) {
+  .dd { padding: 24px 18px 48px; }
+  .dd-courses { grid-template-columns: 1fr; }
+  .dd-stats { grid-template-columns: 1fr; }
+  .dd-parts { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dd *, .dd *::before, .dd *::after { animation: none !important; transition: none !important; }
+}

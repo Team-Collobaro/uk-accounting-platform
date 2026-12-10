@@ -56,5 +56,8 @@
 	},
 	"optionalDependencies": {
 		"@next/swc-darwin-arm64": "^14.2.16"
-	}
+	},
+	"browserslist": [
+		"defaults"
+	]
 }

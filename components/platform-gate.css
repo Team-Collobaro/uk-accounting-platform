@@ -1,0 +1,3 @@
+[data-platform] { display: contents; }
+html[data-client="desktop"] [data-platform="browser"],
+html:not([data-client="desktop"]) [data-platform="desktop"] { display: none; }

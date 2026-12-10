@@ -11,6 +11,23 @@ const nextConfig = (phase) => ({
       allowedOrigins: ['localhost:3000'],
     },
   },
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        process: require.resolve('next/dist/compiled/process'),
+      }
+    }
+    return config
+  },
+  async rewrites() {
+    return [
+      {
+        source: '/index.html',
+        destination: '/',
+      },
+    ]
+  },
 })
 
 module.exports = nextConfig
