@@ -6,12 +6,9 @@ import Image from 'next/image'
 import {
   ArrowLeft,
   Check,
-  CheckCircle2,
   ChevronDown,
   Copy,
   Download,
-  Info,
-  Laptop,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react'
@@ -19,7 +16,6 @@ import ThemeToggle from '@/components/ThemeToggle'
 import {
   desktopAppDownload,
   detectDesktopPlatform,
-  getRecommendedBuild,
   type DetectedDesktopOs,
 } from '@/lib/desktopAppDownload'
 import { mobileAppDownload } from '@/lib/mobileAppDownload'
@@ -59,37 +55,37 @@ export default function DesktopDownloadPage() {
 
   useEffect(() => {
     const nav = navigator as NavigatorWithUAData
-    const initial = detectDesktopPlatform({
-      userAgent: nav.userAgent,
-      platform: nav.userAgentData?.platform || nav.platform,
-    })
-    setDetectedOs(initial)
+    setDetectedOs(
+      detectDesktopPlatform({
+        userAgent: nav.userAgent,
+        platform: nav.userAgentData?.platform || nav.platform,
+      }),
+    )
 
     if (nav.userAgentData?.getHighEntropyValues) {
       nav.userAgentData
         .getHighEntropyValues(['architecture', 'platform'])
         .then((values) => {
-          const refined = detectDesktopPlatform({
-            userAgent: nav.userAgent,
-            platform: values.platform || nav.platform,
-            architecture: values.architecture,
-          })
-          setDetectedOs(refined)
+          setDetectedOs(
+            detectDesktopPlatform({
+              userAgent: nav.userAgent,
+              platform: values.platform || nav.platform,
+              architecture: values.architecture,
+            }),
+          )
         })
         .catch(() => {})
     }
   }, [])
 
-  const recommended = getRecommendedBuild(detectedOs)
-
   async function handleCopyMacCommand() {
     try {
       await navigator.clipboard.writeText(macFixCommand)
       setCopiedMacCmd(true)
-      setLiveStatus('Copied macOS first-launch Terminal command.')
+      setLiveStatus('Copied Terminal command.')
       window.setTimeout(() => setCopiedMacCmd(false), 2500)
     } catch {
-      setLiveStatus('Could not copy automatically. Select and copy the command manually.')
+      setLiveStatus('Could not copy automatically.')
     }
   }
 
@@ -103,11 +99,8 @@ export default function DesktopDownloadPage() {
                 <ShieldCheck size={26} aria-hidden="true" />
               </div>
               <h1>You&apos;re using UKATI Desktop v{desktopAppDownload.version}</h1>
-              <p className="dl-hero-lead" style={{ fontSize: 16 }}>
-                Your desktop workspace already has the latest courses, Real-Classroom AI Tutor, and Exam Lockdown features enabled.
-              </p>
               <Link href="/dashboard" className="lp-btn lp-btn-gold">
-                <ArrowLeft size={16} aria-hidden="true" /> Return to Dashboard
+                <ArrowLeft size={16} aria-hidden="true" /> Back to Dashboard
               </Link>
             </div>
           </div>
@@ -115,6 +108,10 @@ export default function DesktopDownloadPage() {
       </div>
     )
   }
+
+  const win = desktopAppDownload.windows.x64
+  const macArm = desktopAppDownload.apple.appleSilicon
+  const macIntel = desktopAppDownload.apple.intel
 
   return (
     <div className="lp dl-page">
@@ -136,10 +133,8 @@ export default function DesktopDownloadPage() {
 
           <nav className="lp-nav" aria-label="Primary">
             <Link href="/">Home</Link>
-            <Link href="#platforms">Windows &amp; macOS</Link>
-            <Link href="#included">What&apos;s included</Link>
-            <Link href="#install-guides">Install guide</Link>
             <Link href="/courses">Courses</Link>
+            <Link href="/download">Desktop App</Link>
           </nav>
 
           <div className="lp-header-actions">
@@ -151,49 +146,19 @@ export default function DesktopDownloadPage() {
       </header>
 
       <main className="dl-main">
-        <div className="lp-container">
-          {/* Hero */}
+        <div className="lp-container dl-shell">
+          {/* Simple Hero */}
           <section className="dl-hero" aria-labelledby="download-heading">
-            <div className="dl-version-pill">
-              <Laptop size={14} aria-hidden="true" />
-              <span>UKATI Desktop · Latest Release v{desktopAppDownload.version} · {desktopAppDownload.releaseDate}</span>
-            </div>
+            <span className="dl-version-pill">Version {desktopAppDownload.version}</span>
             <h1 id="download-heading">
-              Download <span className="lp-gold-text">UKATI Desktop</span> for Windows &amp; Apple macOS
+              Download <span className="lp-gold-text">UKATI Desktop</span>
             </h1>
-            <p className="dl-hero-lead">
-              Study faster in a focused native desktop app. Every Windows and Apple macOS build includes all 3 UKATI courses,
-              the Real-Classroom AI Tutor, Welcome Back / Learn Again resume, and native Exam Lockdown Mode.
-            </p>
-
-            {recommended && (
-              <div className="dl-detected">
-                <div className="dl-detected-copy">
-                  <span className="dl-detected-kicker">
-                    {detectedOs === 'apple'
-                      ? 'Detected Apple macOS · Recommended for M1–M4 Macs'
-                      : `Recommended for your device · v${recommended.version}`}
-                  </span>
-                  <div className="dl-detected-title">{recommended.name}</div>
-                  <div className="dl-detected-meta">
-                    {recommended.fileName} · {recommended.sizeLabel} · {recommended.requirements}
-                  </div>
-                </div>
-                <a
-                  href={recommended.url}
-                  download={recommended.fileName}
-                  className="lp-btn lp-btn-gold lp-btn-lg"
-                >
-                  <Download size={18} aria-hidden="true" />
-                  Download v{recommended.version} ({recommended.osFamily === 'windows' ? 'Windows' : recommended.chipLabel})
-                </a>
-              </div>
-            )}
+            <p className="dl-hero-lead">Choose Windows or Apple macOS below.</p>
           </section>
 
-          {/* Platform Download Cards: Windows & Apple macOS */}
-          <section id="platforms" className="dl-platforms" aria-label="Desktop downloads by operating system">
-            {/* Windows Card */}
+          {/* Clean 2-Card Platform Grid */}
+          <section id="platforms" className="dl-platforms" aria-label="Desktop downloads">
+            {/* Windows */}
             <article className={`dl-os-card${detectedOs === 'windows' ? ' is-highlighted' : ''}`}>
               <div className="dl-os-head">
                 <div className="dl-os-identity">
@@ -202,53 +167,27 @@ export default function DesktopDownloadPage() {
                   </div>
                   <div>
                     <h2>Windows</h2>
-                    <p className="dl-os-sub">Windows 10 &amp; Windows 11 (64-bit PCs)</p>
+                    <p className="dl-os-sub">Windows 10 &amp; 11 · 64-bit</p>
                   </div>
                 </div>
-                <span className="dl-ver-badge">v{desktopAppDownload.windows.x64.version}</span>
+                <span className="dl-ver-badge">v{win.version}</span>
               </div>
 
-              <div className="dl-build-list">
-                {(() => {
-                  const build = desktopAppDownload.windows.x64
-                  return (
-                    <div className="dl-build-row">
-                      <div className="dl-build-top">
-                        <div>
-                          <div className="dl-build-title">
-                            <span>{build.name}</span>
-                            {build.badge && <span className="dl-build-chip">{build.badge}</span>}
-                          </div>
-                          <p className="dl-build-meta">
-                            {build.installerType} · {build.sizeLabel} · {build.requirements}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="dl-build-actions">
-                        <a
-                          href={build.url}
-                          download={build.fileName}
-                          className="lp-btn lp-btn-gold"
-                          aria-label={`Download UKATI Desktop v${build.version} for ${build.name}`}
-                        >
-                          <Download size={17} aria-hidden="true" />
-                          Download Windows v{build.version}
-                        </a>
-                      </div>
-                    </div>
-                  )
-                })()}
-              </div>
-
-              <div className="dl-os-tip">
-                <Info size={16} aria-hidden="true" />
-                <span>
-                  Includes native Windows Exam Lockdown (blocks Alt+Tab, Win shortcuts, PrintScreen, and hides the taskbar during exams) and WebView2 runtime support.
-                </span>
+              <div className="dl-card-actions">
+                <a
+                  href={win.url}
+                  download={win.fileName}
+                  className="lp-btn lp-btn-gold"
+                  aria-label={`Download UKATI Desktop v${win.version} for Windows 64-bit`}
+                >
+                  <Download size={17} aria-hidden="true" />
+                  Download for Windows
+                  <span className="dl-btn-size">{win.sizeLabel}</span>
+                </a>
               </div>
             </article>
 
-            {/* Apple macOS Card */}
+            {/* Apple macOS */}
             <article className={`dl-os-card${detectedOs.startsWith('apple') ? ' is-highlighted' : ''}`}>
               <div className="dl-os-head">
                 <div className="dl-os-identity">
@@ -257,168 +196,95 @@ export default function DesktopDownloadPage() {
                   </div>
                   <div>
                     <h2>Apple macOS</h2>
-                    <p className="dl-os-sub">Apple Silicon (M1–M4) &amp; Intel Macs</p>
+                    <p className="dl-os-sub">macOS 11 or later</p>
                   </div>
                 </div>
-                <span className="dl-ver-badge">v{desktopAppDownload.apple.appleSilicon.version}</span>
+                <span className="dl-ver-badge">v{macArm.version}</span>
               </div>
 
-              <div className="dl-build-list">
-                {[desktopAppDownload.apple.appleSilicon, desktopAppDownload.apple.intel].map((build) => (
-                  <div className="dl-build-row" key={build.id}>
-                    <div className="dl-build-top">
-                      <div>
-                        <div className="dl-build-title">
-                          <span>{build.chipLabel}</span>
-                          {build.badge && <span className="dl-build-chip">{build.badge}</span>}
-                        </div>
-                        <p className="dl-build-meta">
-                          {build.installerType} · {build.sizeLabel} · {build.requirements}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="dl-build-actions">
-                      <a
-                        href={build.url}
-                        download={build.fileName}
-                        className={build.id === 'macos-arm64' ? 'lp-btn lp-btn-gold' : 'lp-btn lp-btn-ghost'}
-                        aria-label={`Download UKATI Desktop v${build.version} for ${build.name}`}
-                      >
-                        <Download size={17} aria-hidden="true" />
-                        Download {build.id === 'macos-arm64' ? 'Apple Silicon' : 'Intel Mac'} v{build.version}
-                      </a>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="dl-os-tip">
-                <Info size={16} aria-hidden="true" />
-                <span>
-                  Not sure which Mac you have? Click the Apple menu () → <strong>About This Mac</strong>. Macs showing <strong>Apple M1/M2/M3/M4</strong> use Apple Silicon; Macs showing <strong>Intel</strong> use the Intel build.
-                </span>
+              <div className="dl-card-actions">
+                <a
+                  href={macArm.url}
+                  download={macArm.fileName}
+                  className="lp-btn lp-btn-gold"
+                  aria-label={`Download UKATI Desktop v${macArm.version} for Apple Silicon Mac`}
+                >
+                  <Download size={17} aria-hidden="true" />
+                  Apple Silicon (M1–M4)
+                  <span className="dl-btn-size">{macArm.sizeLabel}</span>
+                </a>
+                <a
+                  href={macIntel.url}
+                  download={macIntel.fileName}
+                  className="lp-btn lp-btn-ghost"
+                  aria-label={`Download UKATI Desktop v${macIntel.version} for Intel Mac`}
+                >
+                  <Download size={17} aria-hidden="true" />
+                  Intel Mac
+                  <span className="dl-btn-size">{macIntel.sizeLabel}</span>
+                </a>
+                <p className="dl-chip-hint">Not sure? Click  → About This Mac.</p>
               </div>
             </article>
           </section>
 
-          {/* Features Included in Every Version */}
-          <section id="included" className="dl-features-section" aria-labelledby="included-heading">
-            <div className="dl-section-head">
-              <span className="lp-eyebrow">Full feature parity</span>
-              <h2 id="included-heading">Included in every Windows &amp; Apple v{desktopAppDownload.version} build</h2>
-              <p>
-                Whether you install on Windows 10/11, Apple Silicon, or Intel macOS, you get the complete UKATI learning platform and all latest updates.
-              </p>
-            </div>
-            <div className="dl-feature-grid">
-              {desktopAppDownload.includedFeatures.map((feat) => (
-                <div className="dl-feature-card" key={feat.title}>
-                  <h3>
-                    <CheckCircle2 size={18} aria-hidden="true" />
-                    <span>{feat.title}</span>
-                  </h3>
-                  <p>{feat.detail}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Installation Guides & Version History (Native <details> Accordions) */}
-          <section id="install-guides" className="dl-accordion-section" aria-labelledby="guides-heading">
-            <div className="dl-section-head">
-              <span className="lp-eyebrow">Setup &amp; release notes</span>
-              <h2 id="guides-heading">Installation guide &amp; version history</h2>
-            </div>
-
+          {/* Compact Install Help (collapsed by default) */}
+          <section id="install-guides" className="dl-help" aria-labelledby="help-heading">
+            <h2 id="help-heading" className="dl-help-heading">Installation help</h2>
             <div className="dl-accordion-list">
-              <details className="dl-details" open={detectedOs === 'windows'}>
+              <details className="dl-details">
                 <summary>
-                  <ChevronDown size={18} className="dl-chevron" aria-hidden="true" />
-                  <span>How to install on Windows 10 / 11 (v{desktopAppDownload.version})</span>
+                  <ChevronDown size={17} className="dl-chevron" aria-hidden="true" />
+                  <span>Windows setup</span>
                 </summary>
                 <div className="dl-details-body">
                   <ol className="dl-steps-ol">
-                    {desktopAppDownload.windows.x64.installSteps.map((step) => (
-                      <li key={step}>{step}</li>
-                    ))}
+                    <li>Open <code>{win.fileName}</code> and follow the installer.</li>
+                    <li>If Windows SmartScreen appears, click <strong>More info</strong> → <strong>Run anyway</strong>.</li>
+                    <li>Launch UKATI and sign in with your student account.</li>
                   </ol>
                 </div>
               </details>
 
-              <details className="dl-details" open={detectedOs.startsWith('apple')}>
+              <details className="dl-details">
                 <summary>
-                  <ChevronDown size={18} className="dl-chevron" aria-hidden="true" />
-                  <span>How to install on Apple macOS — Apple Silicon &amp; Intel (v{desktopAppDownload.version})</span>
+                  <ChevronDown size={17} className="dl-chevron" aria-hidden="true" />
+                  <span>macOS setup</span>
                 </summary>
                 <div className="dl-details-body">
                   <ol className="dl-steps-ol">
-                    {desktopAppDownload.apple.appleSilicon.installSteps.map((step) => (
-                      <li key={step}>{step}</li>
-                    ))}
+                    <li>Open the downloaded <code>.dmg</code> and drag <strong>UKATI.app</strong> into <strong>Applications</strong>.</li>
+                    <li>If macOS says &ldquo;UKATI.app is damaged&rdquo;, run this command once in Terminal:</li>
                   </ol>
-                  <div className="dl-cmd-box">
-                    <div className="dl-cmd-label">
-                      If macOS shows &ldquo;UKATI.app is damaged&rdquo; or &ldquo;cannot be verified&rdquo;, run once in Terminal after moving UKATI to Applications:
-                    </div>
-                    <div className="dl-cmd-row">
-                      <code>{macFixCommand}</code>
-                      <button
-                        type="button"
-                        className="dl-copy-btn"
-                        onClick={handleCopyMacCommand}
-                        aria-label="Copy macOS Terminal command"
-                      >
-                        {copiedMacCmd ? (
-                          <>
-                            <Check size={13} aria-hidden="true" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={13} aria-hidden="true" /> Copy command
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </details>
-
-              <details className="dl-details" open>
-                <summary>
-                  <ChevronDown size={18} className="dl-chevron" aria-hidden="true" />
-                  <span>Desktop version history &amp; release notes</span>
-                </summary>
-                <div className="dl-details-body">
-                  <div className="dl-changelog-list">
-                    {desktopAppDownload.versions.map((rel) => (
-                      <div className="dl-changelog-entry" key={rel.version}>
-                        <div className="dl-changelog-meta">
-                          <span className="dl-changelog-ver">Version {rel.version}</span>
-                          {rel.status === 'latest' && <span className="dl-ver-badge">Latest</span>}
-                          <span className="dl-changelog-date">{rel.releaseDate}</span>
-                        </div>
-                        <p>{rel.summary}</p>
-                        <ul className="dl-changelog-bullets">
-                          {rel.highlights.map((item) => (
-                            <li key={item}>{item}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
+                  <div className="dl-cmd-row">
+                    <code>{macFixCommand}</code>
+                    <button
+                      type="button"
+                      className="dl-copy-btn"
+                      onClick={handleCopyMacCommand}
+                      aria-label="Copy macOS Terminal command"
+                    >
+                      {copiedMacCmd ? (
+                        <>
+                          <Check size={13} aria-hidden="true" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={13} aria-hidden="true" /> Copy
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
               </details>
             </div>
           </section>
 
-          {/* Mobile Companion App Strip */}
+          {/* Compact Mobile Companion Strip */}
           <section className="dl-mobile-strip" aria-labelledby="mobile-companion-heading">
-            <div className="dl-mobile-copy">
-              <span className="lp-eyebrow">Exam companion app</span>
-              <h2 id="mobile-companion-heading">Need the UKATI Mobile Companion for proctored exams?</h2>
-              <p>
-                Pair your smartphone via QR code during assessments. Available for Android (v{mobileAppDownload.android.version}) and iOS (v{mobileAppDownload.ios.version}).
-              </p>
+            <div>
+              <h2 id="mobile-companion-heading">Mobile Exam Companion</h2>
+              <p>For QR exam pairing on Android &amp; iOS.</p>
             </div>
             <div className="dl-mobile-actions">
               <a
@@ -427,7 +293,7 @@ export default function DesktopDownloadPage() {
                 className="lp-btn lp-btn-ghost"
               >
                 <Smartphone size={16} aria-hidden="true" />
-                Android APK (v{mobileAppDownload.android.version})
+                Android (v{mobileAppDownload.android.version})
               </a>
               <a
                 href={mobileAppDownload.ios.url}
@@ -435,7 +301,7 @@ export default function DesktopDownloadPage() {
                 className="lp-btn lp-btn-ghost"
               >
                 <Smartphone size={16} aria-hidden="true" />
-                iOS IPA (v{mobileAppDownload.ios.version})
+                iOS (v{mobileAppDownload.ios.version})
               </a>
             </div>
           </section>
@@ -445,10 +311,10 @@ export default function DesktopDownloadPage() {
       <footer className="lp-footer">
         <div className="lp-container">
           <div className="lp-footer-bottom" style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }}>
-            <span>© {new Date().getFullYear()} Team Collaboro Pvt Ltd · UKATI Desktop v{desktopAppDownload.version}</span>
+            <span>© {new Date().getFullYear()} Team Collaboro Pvt Ltd · UKATI v{desktopAppDownload.version}</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 16 }}>
-              <Link href="/">Back to UKATI</Link>
-              <Link href="/login">Student sign in</Link>
+              <Link href="/">Home</Link>
+              <Link href="/login">Sign in</Link>
               <Link href="/dashboard">Dashboard</Link>
             </span>
           </div>
