@@ -803,3 +803,119 @@
   .lp-employer-banner-actions .lp-btn { width: 100%; }
 }
 
+/* ── Desktop App Downloads Section ──────────────────────── */
+.lp-desktop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.lp-desktop-card {
+  background: var(--lp-surface-solid);
+  border: 1px solid var(--lp-border-strong);
+  border-radius: 22px;
+  padding: 28px;
+  box-shadow: var(--lp-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.lp-desktop-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lp-desktop-card-head > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.lp-desktop-card-head h3 {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.lp-desktop-card-head p {
+  font-size: 13.5px;
+  color: var(--lp-ink-soft);
+  margin-top: 3px;
+}
+
+.lp-desktop-os-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.lp-desktop-os-badge.win {
+  background: rgba(79, 179, 196, 0.14);
+  color: var(--lp-teal);
+}
+
+.lp-desktop-os-badge.mac {
+  background: var(--lp-gold-soft);
+  color: var(--lp-gold);
+}
+
+.lp-desktop-points {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.lp-desktop-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--lp-ink-soft);
+}
+
+.lp-desktop-points svg {
+  color: var(--lp-gold);
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.lp-desktop-actions {
+  margin-top: auto;
+  display: grid;
+  gap: 10px;
+}
+
+.lp-desktop-actions.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lp-desktop-actions .lp-btn {
+  width: 100%;
+  font-size: 13.5px;
+  padding: 13px 16px;
+}
+
+.lp-desktop-footer {
+  margin-top: 28px;
+  display: flex;
+  justify-content: center;
+}
+
+@media (max-width: 960px) {
+  .lp-desktop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .lp-desktop-actions.two-col {
+    grid-template-columns: 1fr;
+  }
+}
+

@@ -10,6 +10,7 @@ import {
   UserPlus, X, Pause, Play,
 } from 'lucide-react'
 import ThemeToggle from '@/components/ThemeToggle'
+import { desktopAppDownload } from '@/lib/desktopAppDownload'
 import { mobileAppDownload } from '@/lib/mobileAppDownload'
 import './landing.css'
 
@@ -18,6 +19,7 @@ const NAV = [
   { label: 'About', href: '#about' },
   { label: 'Why UKATI', href: '#why-ukati' },
   { label: 'Credentials', href: '#credentials' },
+  { label: 'Desktop App', href: '#desktop-app' },
   { label: 'Employers', href: '/employers' },
 ]
 
@@ -647,6 +649,111 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* ── UKATI Desktop App (Windows & Apple macOS) ── */}
+        <section id="desktop-app" className="lp-section lp-section-alt" aria-labelledby="desktop-app-title">
+          <div className="lp-container">
+            <div className="lp-section-head center lp-reveal">
+              <span className="lp-eyebrow">UKATI Desktop · v{desktopAppDownload.version}</span>
+              <h2 id="desktop-app-title" className="lp-h2">
+                Download the <span className="lp-gold-text">UKATI Desktop App</span>
+              </h2>
+              <p className="lp-lead">
+                Choose your operating system below. Every Windows and Apple macOS version includes all 3 UKATI courses,
+                the Real-Classroom AI Tutor, Welcome Back / Learn Again resume, and native Exam Lockdown Mode.
+              </p>
+            </div>
+
+            <div className="lp-desktop-grid lp-reveal">
+              {/* Windows Card */}
+              <article className="lp-desktop-card">
+                <div className="lp-desktop-card-head">
+                  <div className="lp-desktop-os-badge win" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3 5.55 10.94 4.4v7.15H3V5.55Zm8.94-1.29L21 3v8.55h-9.06V4.26ZM3 12.45h7.94v7.15L3 18.45v-6Zm8.94 0H21V21l-9.06-1.26v-7.29Z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3>Windows</h3>
+                    <p>Windows 10 &amp; Windows 11 (64-bit)</p>
+                  </div>
+                  <span className="lp-mock-chip lp-chip-ok">v{desktopAppDownload.windows.x64.version}</span>
+                </div>
+
+                <ul className="lp-desktop-points">
+                  <li><Check size={16} aria-hidden="true" /> Native Windows Exam Lockdown &amp; capture protection</li>
+                  <li><Check size={16} aria-hidden="true" /> All 3 courses, Real-Classroom AI Tutor &amp; fast voice</li>
+                  <li><Check size={16} aria-hidden="true" /> Lightweight NSIS installer ({desktopAppDownload.windows.x64.sizeLabel})</li>
+                </ul>
+
+                <div className="lp-desktop-actions">
+                  <a
+                    href={desktopAppDownload.windows.x64.url}
+                    download={desktopAppDownload.windows.x64.fileName}
+                    className="lp-btn lp-btn-gold"
+                    id="landing-download-windows"
+                    aria-label={`Download UKATI Desktop v${desktopAppDownload.windows.x64.version} for Windows 64-bit`}
+                  >
+                    <Download size={17} aria-hidden="true" />
+                    Windows 64-bit (v{desktopAppDownload.windows.x64.version})
+                  </a>
+                </div>
+              </article>
+
+              {/* Apple macOS Card */}
+              <article className="lp-desktop-card">
+                <div className="lp-desktop-card-head">
+                  <div className="lp-desktop-os-badge mac" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.33c.67-.81 1.12-1.94 1-3.08-.96.04-2.13.64-2.82 1.45-.61.7-.14 1.85-1.01 2.97 1.07.08 2.16-.54 2.83-1.34" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3>Apple macOS</h3>
+                    <p>Apple Silicon (M1–M4) &amp; Intel Macs</p>
+                  </div>
+                  <span className="lp-mock-chip lp-chip-ok">v{desktopAppDownload.apple.appleSilicon.version}</span>
+                </div>
+
+                <ul className="lp-desktop-points">
+                  <li><Check size={16} aria-hidden="true" /> Native macOS Speech Recognition &amp; Kiosk Lockdown</li>
+                  <li><Check size={16} aria-hidden="true" /> Separate optimised builds for Apple Silicon &amp; Intel</li>
+                  <li><Check size={16} aria-hidden="true" /> Requires macOS 11 Big Sur or later</li>
+                </ul>
+
+                <div className="lp-desktop-actions two-col">
+                  <a
+                    href={desktopAppDownload.apple.appleSilicon.url}
+                    download={desktopAppDownload.apple.appleSilicon.fileName}
+                    className="lp-btn lp-btn-gold"
+                    id="landing-download-macos-arm"
+                    aria-label={`Download UKATI Desktop v${desktopAppDownload.apple.appleSilicon.version} for Apple Silicon Mac`}
+                  >
+                    <Download size={16} aria-hidden="true" />
+                    Apple Silicon ({desktopAppDownload.apple.appleSilicon.sizeLabel})
+                  </a>
+                  <a
+                    href={desktopAppDownload.apple.intel.url}
+                    download={desktopAppDownload.apple.intel.fileName}
+                    className="lp-btn lp-btn-ghost"
+                    id="landing-download-macos-intel"
+                    aria-label={`Download UKATI Desktop v${desktopAppDownload.apple.intel.version} for Intel Mac`}
+                  >
+                    <Download size={16} aria-hidden="true" />
+                    Intel Mac ({desktopAppDownload.apple.intel.sizeLabel})
+                  </a>
+                </div>
+              </article>
+            </div>
+
+            <div className="lp-desktop-footer lp-reveal">
+              <Link href="/download" className="lp-btn lp-btn-ghost" id="landing-all-downloads">
+                <Laptop size={17} aria-hidden="true" />
+                Install guide, SHA-256 verification &amp; version history <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
         {/* ── Final CTA ── */}
         <section className="lp-section" style={{ paddingTop: 0 }} aria-labelledby="cta-title">
           <div className="lp-container">
@@ -657,6 +764,14 @@ export default function LandingPage() {
               </div>
               <div className="lp-cta-actions">
                 <Link href="/register" className="lp-btn lp-btn-gold lp-btn-lg" id="cta-enrol">Enrol now <ArrowRight size={18} /></Link>
+                <Link
+                  href="/download"
+                  className="lp-btn lp-btn-ghost"
+                  id="cta-download-desktop"
+                  style={{ fontSize: 13.5, padding: '12px 16px', justifyContent: 'center' }}
+                >
+                  <Laptop size={16} aria-hidden="true" /> Desktop App v{desktopAppDownload.version} (Windows &amp; Mac)
+                </Link>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <a
                     href={mobileAppDownload.android.url}
@@ -713,7 +828,8 @@ export default function LandingPage() {
               <Link href="#how-it-works">How it works</Link>
               <Link href="/courses">Courses</Link>
               <Link href="#credentials">Credentials</Link>
-              <Link href="#employers">Hiring Employers</Link>
+              <Link href="/download">Desktop App (v{desktopAppDownload.version})</Link>
+              <Link href="/employers">Hiring Employers</Link>
             </div>
             <div>
               <h4>Account</h4>
