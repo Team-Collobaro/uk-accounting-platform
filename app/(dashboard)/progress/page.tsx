@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { createClientComponentClient } from '@/lib/supabase'
+import { apiFetch } from '@/lib/apiClient'
 import { useSelectedCourse } from '@/components/SelectedCourseContext'
 import {
   ALL_MODULE_TITLES,
@@ -53,7 +54,7 @@ export default function ProgressPage() {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) { router.push('/login'); return }
-      const res = await fetch('/api/progress')
+      const res = await apiFetch('/api/progress')
       if (res.ok) {
         setProgress(await res.json() as ProgressData)
       }

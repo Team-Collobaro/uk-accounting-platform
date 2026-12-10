@@ -5,6 +5,11 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
 import { createClientComponentClient } from '@/lib/supabase'
+import { apiFetch } from '@/lib/apiClient'
+import { isTauri } from '@/lib/platform'
+import { useClientKind } from '@/lib/useClientKind'
+import { createDashboardLoader, type DashboardLoader } from '@/lib/dashboardLoader'
+import DesktopDashboard, { DesktopDashboardLoading } from '@/components/desktop/DesktopDashboard'
 import BlurText from '@/components/reactbits/BlurText'
 import CountUp from '@/components/reactbits/CountUp'
 import { useSelectedCourse } from '@/components/SelectedCourseContext'
@@ -24,8 +29,9 @@ import {
   CheckCircle2, Circle, Lock, ChevronRight,
   AlertCircle, ChevronDown, ChevronUp,
   Flame, Target, Play, ArrowRight, Star, Trophy, Rocket,
-  BookMarked, Coffee, Lightbulb, Sparkles, Shield,
+  BookMarked, Coffee, Lightbulb, Sparkles, Shield, Download, Laptop,
 } from 'lucide-react'
+import { desktopAppDownload } from '@/lib/desktopAppDownload'
 
 const MOTIVATIONAL = [
   { icon: Coffee,    text: 'One module a day keeps the confusion away.' },
@@ -38,6 +44,7 @@ interface ProgressData {
   completedModules: string[]
   overallPercentage: number
   avgQuizScore: number
+  quizResults?: unknown[]
   nextRecommendedModule: string
   certificates: Array<{ id: string; course_title?: string; verification_code: string; final_score: number; completion_date: string }>
 }
@@ -297,6 +304,8 @@ export default function DashboardPage() {
   const [studentName, setStudentName] = useState('Student')
   const [progress, setProgress] = useState<ProgressData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const clientKind = useClientKind()
   const { selectedCourseId, setSelectedCourseId } = useSelectedCourse()
   const [expandedParts, setExpandedParts] = useState<Set<string>>(new Set(['uk-accounting:1']))
   const [dailyGoal] = useState(3)
@@ -307,40 +316,69 @@ export default function DashboardPage() {
   const [hoveredModule, setHoveredModule] = useState<string | null>(null)
   const prevCompletedRef = useRef<number>(0)
 
+  // Single loader for both layouts; the desktop view only receives its result (and retries it).
+  // Only the latest request may update state, and cleanup invalidates anything still pending.
+  const loaderRef = useRef<DashboardLoader<ProgressData> | null>(null)
+
   useEffect(() => {
-    async function load() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) { router.push('/login'); return }
-      const [studentRes, progressRes] = await Promise.all([
-        supabase.from('students').select('name').eq('id', user.id).single(),
-        fetch('/api/progress'),
-      ])
-      if (studentRes.data) setStudentName(studentRes.data.name)
-      if (progressRes.ok) {
-        const data = await progressRes.json() as ProgressData
-        const newCount = data.completedModules.length
+    const loader = createDashboardLoader<ProgressData>(
+      {
+        getUserId: async () => (await supabase.auth.getUser()).data.user?.id ?? null,
+        fetchName: async (userId) =>
+          (await supabase.from('students').select('name').eq('id', userId).single()).data?.name ?? null,
+        fetchProgress: () => apiFetch('/api/progress'),
+      },
+      {
+        onUnauthenticated: () => router.push('/login'),
+        onFailed: ({ name }) => {
+          if (name !== null) setStudentName(name)
+          setLoadError(true)
+          setLoading(false)
+        },
+        onThrown: (err) => {
+          setLoadError(true)
+          // The browser dashboard has always left its skeleton up when this throws; only desktop surfaces it.
+          if (!isTauri()) throw err
+          setLoading(false)
+        },
+        onLoaded: ({ name, progress: data }) => {
+          if (name !== null) setStudentName(name)
+          setLoadError(false)
+          const newCount = data.completedModules.length
 
-        if (prevCompletedRef.current > 0 && newCount > prevCompletedRef.current) {
-          setCelebration(true)
-          setTimeout(() => setCelebration(false), 2000)
+          if (prevCompletedRef.current > 0 && newCount > prevCompletedRef.current) {
+            setCelebration(true)
+            setTimeout(() => setCelebration(false), 2000)
 
-          if (newCount === 1) setMilestone({ message: 'First module complete!', icon: Rocket, color: '#4ECDC4' })
-          else if (newCount === 5) setMilestone({ message: '5 modules done — keep it up!', icon: Star, color: '#E8B84B' })
-          else if (newCount === 10) setMilestone({ message: '10 modules! You\'re on a roll.', icon: Flame, color: '#E87B6F' })
-          else if (newCount === 25) setMilestone({ message: '25 modules — great momentum!', icon: Trophy, color: '#9B6FD0' })
-          else if (newCount === 50) setMilestone({ message: '50 modules completed!', icon: Award, color: '#52D98B' })
-          else if (newCount === 87) setMilestone({ message: 'Course 1 complete! Virtual CFO course is now unlocked!', icon: Trophy, color: '#E8B84B' })
-          else if (newCount === 116) setMilestone({ message: 'Course 2 complete! Tax Investigations & Disputes is now unlocked!', icon: Trophy, color: '#2dd4bf' })
-          else if (newCount === 136) setMilestone({ message: 'All 3 courses complete! Congratulations!', icon: Trophy, color: '#2dd4bf' })
-        }
-        prevCompletedRef.current = newCount
+            if (newCount === 1) setMilestone({ message: 'First module complete!', icon: Rocket, color: '#4ECDC4' })
+            else if (newCount === 5) setMilestone({ message: '5 modules done — keep it up!', icon: Star, color: '#E8B84B' })
+            else if (newCount === 10) setMilestone({ message: '10 modules! You\'re on a roll.', icon: Flame, color: '#E87B6F' })
+            else if (newCount === 25) setMilestone({ message: '25 modules — great momentum!', icon: Trophy, color: '#9B6FD0' })
+            else if (newCount === 50) setMilestone({ message: '50 modules completed!', icon: Award, color: '#52D98B' })
+            else if (newCount === 87) setMilestone({ message: 'Course 1 complete! Virtual CFO course is now unlocked!', icon: Trophy, color: '#E8B84B' })
+            else if (newCount === 116) setMilestone({ message: 'Course 2 complete! Tax Investigations & Disputes is now unlocked!', icon: Trophy, color: '#2dd4bf' })
+            else if (newCount === 136) setMilestone({ message: 'All 3 courses complete! Congratulations!', icon: Trophy, color: '#2dd4bf' })
+          }
+          prevCompletedRef.current = newCount
 
-        setProgress(data)
-      }
-      setLoading(false)
+          setProgress(data)
+          setLoading(false)
+        },
+      },
+    )
+    loaderRef.current = loader
+    void loader.load()
+    return () => {
+      loader.cancel()
+      loaderRef.current = null
     }
-    void load()
   }, [router, supabase])
+
+  const retryLoad = () => {
+    setLoadError(false)
+    setLoading(true)
+    void loaderRef.current?.load()
+  }
 
   // Keep expanded curriculum accordion synced whenever the selected course changes (sidebar or cards)
   useEffect(() => {
@@ -392,7 +430,21 @@ export default function DashboardPage() {
     return next
   })
 
-  if (loading) return <DashboardSkeleton />
+  if (loading) return clientKind === 'desktop' ? <DesktopDashboardLoading /> : <DashboardSkeleton />
+
+  if (clientKind === 'desktop') {
+    return loadError || !progress
+      ? <DesktopDashboard status="error" onRetry={retryLoad} />
+      : (
+          <DesktopDashboard
+            status="ready"
+            firstName={studentName.split(' ')[0] || 'Student'}
+            progress={progress}
+            selectedCourseId={selectedCourseId}
+            onSelectCourse={setSelectedCourseId}
+          />
+        )
+  }
 
   const completedTotal = progress?.completedModules.length ?? 0
   const nextModule = progress?.nextRecommendedModule ?? 'm01'
@@ -773,7 +825,6 @@ export default function DashboardPage() {
                     transition: 'all 0.2s',
                   }}>
 
-                  {/* Part header (clickable even when Course 2 is locked so students can preview the syllabus!) */}
                   <button
                     onClick={() => togglePart(part.key)}
                     style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
@@ -999,6 +1050,138 @@ export default function DashboardPage() {
               <ChevronRight size={12} color={`${color}60`} style={{ marginLeft: 'auto', flexShrink: 0 }} />
             </motion.div>
           ))}
+        </motion.div>
+
+        {/* ── UKATI Desktop App Download Card (Web browser only) ── */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.6 }}
+          style={{
+            marginTop: 18,
+            background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--card-bg)), var(--card-bg))',
+            border: '1px solid var(--border-medium)',
+            borderRadius: 18,
+            padding: '18px 22px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 18,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 280px' }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                background: 'rgba(232,184,75,0.14)',
+                border: '1px solid rgba(232,184,75,0.34)',
+                color: '#E8B84B',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Laptop size={20} />
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  UKATI Desktop App
+                </h2>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: 'rgba(82,217,139,0.14)',
+                    color: '#52D98B',
+                  }}
+                >
+                  v{desktopAppDownload.version}
+                </span>
+              </div>
+              <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-tertiary)', lineHeight: 1.5 }}>
+                Download for Windows or Apple macOS — includes all 3 courses, Real-Classroom AI Tutor, Welcome Back resume, and native Exam Lockdown.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <a
+              href={desktopAppDownload.windows.x64.url}
+              download={desktopAppDownload.windows.x64.fileName}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '9px 14px',
+                borderRadius: 10,
+                background: 'rgba(78,205,196,0.14)',
+                border: '1px solid rgba(78,205,196,0.35)',
+                color: 'var(--text-primary)',
+                fontSize: 12.5,
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              <Download size={14} /> Windows (.exe)
+            </a>
+            <a
+              href={desktopAppDownload.apple.appleSilicon.url}
+              download={desktopAppDownload.apple.appleSilicon.fileName}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '9px 14px',
+                borderRadius: 10,
+                background: 'rgba(232,184,75,0.14)',
+                border: '1px solid rgba(232,184,75,0.35)',
+                color: 'var(--text-primary)',
+                fontSize: 12.5,
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              <Download size={14} /> Mac Apple Silicon
+            </a>
+            <a
+              href={desktopAppDownload.apple.intel.url}
+              download={desktopAppDownload.apple.intel.fileName}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '9px 14px',
+                borderRadius: 10,
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-secondary)',
+                fontSize: 12.5,
+                fontWeight: 600,
+                textDecoration: 'none',
+              }}
+            >
+              <Download size={14} /> Mac Intel
+            </a>
+            <Link
+              href="/download"
+              style={{
+                fontSize: 12.5,
+                fontWeight: 700,
+                color: 'var(--ac-cyan)',
+                textDecoration: 'none',
+                padding: '6px 8px',
+              }}
+            >
+              All versions →
+            </Link>
+          </div>
         </motion.div>
 
       </div>

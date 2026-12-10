@@ -28,6 +28,7 @@ interface ModuleData {
   animScenes?: AnimSceneSpec[] | null
   explainer?: ExplainerScene[] | null
   sections: SectionMeta[]
+  returnState?: ModuleReturnState
 }
 
 interface CourseLockInfo {
@@ -55,6 +56,8 @@ import ProctoringCamera from '@/components/ProctoringCamera'
 import MobileDeviceStatus from '@/components/MobileDeviceStatus'
 import VoiceAssistantSidebar from '@/components/VoiceAssistantSidebar'
 import ModuleCountdown from '@/components/ModuleCountdown'
+import ModuleReturnPrompt, { type ModuleReturnAction } from '@/components/ModuleReturnPrompt'
+import type { ModuleReturnState } from '@/lib/moduleReturnState'
 import ModuleExplainer from '@/components/ModuleExplainer'
 import HtmlAnimExplainer from '@/components/HtmlAnimExplainer'
 import type { ExplainerScene } from '@/lib/explainer'
@@ -74,6 +77,11 @@ import { useProctoringConfig } from '@/lib/proctoringConfig'
 import { initAnimFactory } from '@/lib/animFactory'
 import { mobileAppDownload } from '@/lib/mobileAppDownload'
 import { DetectionIncident } from '@/lib/proctoring/types'
+import { apiFetch } from '@/lib/apiClient'
+import { useClientKind } from '@/lib/useClientKind'
+import { useTutorPanel } from '@/lib/useTutorPanel'
+import { resetLessonScroll } from '@/lib/lessonWorkspace'
+import TutorToggle from '@/components/desktop/TutorToggle'
 
 export default function CourseLessonPage() {
   const params = useParams()
@@ -94,6 +102,12 @@ export default function CourseLessonPage() {
   const [lockedByModule, setLockedByModule] = useState<string | null>(null)
   const [courseLockInfo, setCourseLockInfo] = useState<CourseLockInfo | null>(null)
   const [countdownDoneModuleId, setCountdownDoneModuleId] = useState<string | null>(null)
+  const [returnChoiceModuleId, setReturnChoiceModuleId] = useState<string | null>(null)
+  const [returnBusyAction, setReturnBusyAction] = useState<ModuleReturnAction | null>(null)
+  const [lessonMode, setLessonMode] = useState<'teach' | 'browse' | 'review_weak'>('teach')
+  const [weakTopicsFocus, setWeakTopicsFocus] = useState<string[]>([])
+  const [spokenResumeRecap, setSpokenResumeRecap] = useState(false)
+  const [tutorResetNonce, setTutorResetNonce] = useState(0)
 
   const [isViolatingProctoring, setIsViolatingProctoring] = useState(false)
   const [proctoringWarning, setProctoringWarning] = useState('')
@@ -110,6 +124,32 @@ export default function CourseLessonPage() {
   const [qrRecoveryError, setQrRecoveryError] = useState('')
   const [sessionNoticeKind, setSessionNoticeKind] = useState<'restored' | 'replaced'>('restored')
   const sessionRecoveryRef = React.useRef(false)
+
+  // Desktop workspace (the browser keeps its existing layout): the tutor panel can be hidden or shown
+  // without unmounting it, and lesson navigation scrolls the lesson's own container.
+  const desktop = useClientKind() === 'desktop'
+  const [desktopLockedDown, setDesktopLockedDown] = useState(false)
+  const [lessonRowEl, setLessonRowEl] = useState<HTMLDivElement | null>(null)
+  const tutorPanel = useTutorPanel(lessonRowEl, desktop)
+  // The tutor panel exists in every section except the Knowledge Check, which shows the Exam Integrity panel.
+  const tutorPresent = currentSection?.section_title !== 'Knowledge Check'
+  const scrollLessonToTop = () => resetLessonScroll({
+    desktop,
+    lessonScroll: document.getElementById('lesson-scroll'),
+    main: document.getElementById('main'),
+    win: window,
+  })
+  const focusTutorPanel = () => {
+    const panel = document.getElementById('lesson-tutor')
+    const target = panel?.querySelector<HTMLElement>('input:not([disabled]), button:not([disabled])') ?? panel
+    target?.focus()
+  }
+  const toggleTutor = () => {
+    const willOpen = !tutorPanel.open
+    tutorPanel.setOpen(willOpen)
+    // An overlay drawer takes focus when opened so keyboard users land inside it.
+    if (willOpen && tutorPanel.layout === 'drawer') requestAnimationFrame(focusTutorPanel)
+  }
 
   const sessionKey = `proctor-session:${moduleId}`
   const sectionKey = `exam-section:${moduleId}`
@@ -159,6 +199,13 @@ export default function CourseLessonPage() {
   const warningLaptopIncidents = activeLaptopIncidents.filter(([, incident]) => incident.severity === 'warning' || incident.severity === 'soft')
 
   const combinedLockedIncidents: SecurityIncidentItem[] = [
+    ...(desktop && isKnowledgeCheck && !quizPassed && !desktopLockedDown
+      ? [{
+          source: 'system',
+          message: 'Desktop Lockdown Mode is required for this assessment. Keep UKATI in Locked Kiosk Mode to continue.',
+          severity: 'hard',
+        }]
+      : []),
     ...hardLaptopIncidents.map(([, inc]) => ({
       source: 'laptop',
       message: inc.message,
@@ -188,7 +235,7 @@ export default function CourseLessonPage() {
     // BUG 1 FIX: Skip POST if session already exists (avoid duplicate creation)
     if (!proctorSessionId) {
       try {
-        const res = await fetch('/api/proctor-session', {
+        const res = await apiFetch('/api/proctor-session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ moduleId })
@@ -216,7 +263,7 @@ export default function CourseLessonPage() {
     setRegeneratingQr(true)
     setQrRecoveryError('')
     try {
-      const res = await fetch('/api/proctor-session', {
+      const res = await apiFetch('/api/proctor-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ moduleId, forceNew: true }),
@@ -250,7 +297,7 @@ export default function CourseLessonPage() {
     setMobileIncidents({})
 
     try {
-      const res = await fetch('/api/proctor-session', {
+      const res = await apiFetch('/api/proctor-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ moduleId }),
@@ -303,7 +350,7 @@ export default function CourseLessonPage() {
       // only the UUID was restored, leaving the QR blank after a refresh.
       const restoreStoredSession = async () => {
         try {
-          const res = await fetch(`/api/proctor-session?sessionId=${storedSessionId}`)
+          const res = await apiFetch(`/api/proctor-session?sessionId=${storedSessionId}`)
           if (cancelled) return
           if (!res.ok) {
             if ([400, 403, 404, 410].includes(res.status)) clearStoredSession()
@@ -355,6 +402,38 @@ export default function CourseLessonPage() {
     }
   }, [currentSection?.section_id, sectionKey])
 
+  // Sync desktop lockdown state with native Tauri lockdown events
+  useEffect(() => {
+    if (!desktop || typeof window === 'undefined') return
+    if (typeof window.__UKATI_LOCKDOWN_ACTIVE__ === 'boolean') {
+      setDesktopLockedDown(window.__UKATI_LOCKDOWN_ACTIVE__)
+    }
+    const onLockdownChange = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail
+      if (typeof detail === 'boolean') {
+        setDesktopLockedDown(detail)
+      } else if (typeof window.__UKATI_LOCKDOWN_ACTIVE__ === 'boolean') {
+        setDesktopLockedDown(window.__UKATI_LOCKDOWN_ACTIVE__)
+      }
+    }
+    window.addEventListener('ukati-lockdown-changed', onLockdownChange)
+    return () => window.removeEventListener('ukati-lockdown-changed', onLockdownChange)
+  }, [desktop])
+
+  // Automatically engage native OS Kiosk Lockdown as soon as the student enters the
+  // Knowledge Check (including Integrity Agreement, Mobile QR Scan, and Quiz)
+  // and release it only when leaving the Knowledge Check or completing the assessment.
+  useEffect(() => {
+    if (!desktop || typeof window === 'undefined') return
+    const shouldLockDesktop = Boolean(isKnowledgeCheck && !quizPassed)
+    window.__UKATI_DESKTOP__?.setLockdown(shouldLockDesktop)
+    return () => {
+      if (shouldLockDesktop) {
+        window.__UKATI_DESKTOP__?.setLockdown(false)
+      }
+    }
+  }, [desktop, isKnowledgeCheck, quizPassed])
+
   useEffect(() => {
     const shouldWarn = Boolean(
       proctorSessionId &&
@@ -380,7 +459,7 @@ export default function CourseLessonPage() {
 
   useEffect(() => {
     if (currentSection?.section_title === 'Knowledge Check' && !proctorSessionId && !sessionRecoveryRef.current) {
-      fetch('/api/proctor-session', {
+      apiFetch('/api/proctor-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ moduleId })
@@ -404,7 +483,7 @@ export default function CourseLessonPage() {
   useEffect(() => {
     let cancelled = false
     setQuizPassed(false)
-    fetch('/api/progress')
+    apiFetch('/api/progress')
       .then((response) => response.ok ? response.json() : null)
       .then((progress) => {
         if (!cancelled && progress?.completedModules?.includes(moduleId)) setQuizPassed(true)
@@ -418,7 +497,12 @@ export default function CourseLessonPage() {
     setModuleData(null)
     setLockedByModule(null)
     setCourseLockInfo(null)
-    fetch(`/api/sections?moduleId=${moduleId}`)
+    setReturnChoiceModuleId(null)
+    setReturnBusyAction(null)
+    setLessonMode('teach')
+    setWeakTopicsFocus([])
+    setSpokenResumeRecap(false)
+    apiFetch(`/api/sections?moduleId=${moduleId}`)
       .then(async (res) => ({ ok: res.ok, status: res.status, data: await res.json() }))
       .then(({ ok, status, data }) => {
         if (!ok) {
@@ -437,21 +521,157 @@ export default function CourseLessonPage() {
         }
         if (data.sections && data.sections.length > 0) {
           setModuleData(data)
+          const sectionsList = data.sections as SectionMeta[]
           const storedSectionId = sessionStorage.getItem(sectionKey)
-          const restoredIndex = Math.max(0, data.sections.findIndex((section: SectionMeta) => section.section_id === storedSectionId))
-          setCurrentIdx(restoredIndex)
-          loadSectionContent(moduleId, data.sections[restoredIndex].section_id)
+          const storedIdx = storedSectionId
+            ? sectionsList.findIndex((section) => section.section_id === storedSectionId)
+            : -1
+          const hasActiveExamSession = Boolean(
+            sessionStorage.getItem(sessionKey) || localStorage.getItem(sessionKey)
+          )
+          const storedIsExam =
+            storedIdx >= 0 &&
+            sectionsList[storedIdx].section_title.trim().toLowerCase() === 'knowledge check'
+
+          // Never interrupt an active proctored exam reload
+          if (hasActiveExamSession && storedIsExam) {
+            setReturnChoiceModuleId(moduleId)
+            setCountdownDoneModuleId(moduleId)
+            setCurrentIdx(storedIdx)
+            loadSectionContent(moduleId, sectionsList[storedIdx].section_id)
+            return
+          }
+
+          // Cross-restart resume: prefer persisted DB resumeSectionId when returning mid-module
+          const returnState = data.returnState as ModuleReturnState | undefined
+          const dbResumeIdx =
+            returnState?.kind === 'in_progress' && returnState.resumeSectionId
+              ? sectionsList.findIndex((section) => section.section_id === returnState.resumeSectionId)
+              : -1
+
+          const initialIdx = dbResumeIdx >= 0 ? dbResumeIdx : Math.max(0, storedIdx)
+          if (!returnState || returnState.kind === 'first_visit') {
+            setReturnChoiceModuleId(moduleId)
+          }
+          setCurrentIdx(initialIdx)
+          loadSectionContent(moduleId, sectionsList[initialIdx].section_id)
         } else {
           setLoading(false)
         }
       })
       .catch(console.error)
-  }, [moduleId, sectionKey])
+  }, [moduleId, sectionKey, sessionKey])
+
+  const clearClientModuleReturnCache = (mId: string) => {
+    try {
+      sessionStorage.removeItem(`exam-section:${mId}`)
+      const prefix = `explainer-watched:${mId}/`
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i)
+        if (k && k.startsWith(prefix)) sessionStorage.removeItem(k)
+      }
+    } catch { /* storage unavailable */ }
+  }
+
+  const handleReturnAction = async (action: ModuleReturnAction) => {
+    if (!moduleData) return
+    const sectionsList = moduleData.sections
+    const quizIdx = sectionsList.findIndex((s) => s.section_title.trim().toLowerCase() === 'knowledge check')
+
+    if (action === 'learn_again') {
+      setReturnBusyAction('learn_again')
+      try {
+        await apiFetch('/api/sections/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ moduleId }),
+        })
+      } catch (err) {
+        console.error('Failed to reset module walkthrough:', err)
+      } finally {
+        setReturnBusyAction(null)
+      }
+      clearClientModuleReturnCache(moduleId)
+      setLessonMode('teach')
+      setWeakTopicsFocus([])
+      setSpokenResumeRecap(false)
+      setCurrentIdx(0)
+      loadSectionContent(moduleId, sectionsList[0].section_id)
+      scrollLessonToTop()
+      setTutorResetNonce((n) => n + 1)
+      setReturnChoiceModuleId(moduleId)
+      setCountdownDoneModuleId(moduleId)
+      return
+    }
+
+    if (action === 'resume') {
+      const targetId = moduleData.returnState?.resumeSectionId
+      const targetIdx = targetId
+        ? Math.max(0, sectionsList.findIndex((s) => s.section_id === targetId))
+        : currentIdx
+      setLessonMode('teach')
+      setWeakTopicsFocus([])
+      setSpokenResumeRecap(true)
+      if (targetIdx !== currentIdx) {
+        setCurrentIdx(targetIdx)
+        loadSectionContent(moduleId, sectionsList[targetIdx].section_id)
+        scrollLessonToTop()
+      }
+      setReturnChoiceModuleId(moduleId)
+      setCountdownDoneModuleId(moduleId)
+      return
+    }
+
+    if (action === 'browse') {
+      setLessonMode('browse')
+      setWeakTopicsFocus([])
+      setSpokenResumeRecap(false)
+      setReturnChoiceModuleId(moduleId)
+      setCountdownDoneModuleId(moduleId)
+      return
+    }
+
+    if (action === 'review_weak') {
+      setLessonMode('review_weak')
+      setWeakTopicsFocus(moduleData.returnState?.failedWeakAreas ?? [])
+      setSpokenResumeRecap(false)
+      setCurrentIdx(0)
+      loadSectionContent(moduleId, sectionsList[0].section_id)
+      scrollLessonToTop()
+      setTutorResetNonce((n) => n + 1)
+      setReturnChoiceModuleId(moduleId)
+      setCountdownDoneModuleId(moduleId)
+      return
+    }
+
+    if (action === 'go_quiz' && quizIdx >= 0) {
+      setLessonMode('teach')
+      setSpokenResumeRecap(false)
+      setCurrentIdx(quizIdx)
+      loadSectionContent(moduleId, sectionsList[quizIdx].section_id)
+      scrollLessonToTop()
+      setReturnChoiceModuleId(moduleId)
+      setCountdownDoneModuleId(moduleId)
+    }
+  }
+
+  const handleReviewFailedQuizWithTutor = (areas: string[]) => {
+    if (!moduleData || moduleData.sections.length === 0) return
+    setLessonMode('review_weak')
+    setWeakTopicsFocus(areas)
+    setSpokenResumeRecap(false)
+    setCurrentIdx(0)
+    loadSectionContent(moduleId, moduleData.sections[0].section_id)
+    scrollLessonToTop()
+    setTutorResetNonce((n) => n + 1)
+    setReturnChoiceModuleId(moduleId)
+    setCountdownDoneModuleId(moduleId)
+  }
 
   const loadSectionContent = async (mId: string, sId: string) => {
     setLoading(true)
     try {
-      const res = await fetch(`/api/section-content?moduleId=${mId}&sectionId=${sId}`)
+      const res = await apiFetch(`/api/section-content?moduleId=${mId}&sectionId=${sId}`)
       const data = await res.json()
       if (!res.ok) {
         if (res.status === 403) {
@@ -480,7 +700,7 @@ export default function CourseLessonPage() {
       const newIdx = currentIdx - 1
       setCurrentIdx(newIdx)
       loadSectionContent(moduleId, moduleData!.sections[newIdx].section_id)
-      window.scrollTo(0, 0)
+      scrollLessonToTop()
     } else {
       router.push('/courses')
     }
@@ -491,7 +711,7 @@ export default function CourseLessonPage() {
       const newIdx = currentIdx + 1
       setCurrentIdx(newIdx)
       loadSectionContent(moduleId, moduleData!.sections[newIdx].section_id)
-      window.scrollTo(0, 0)
+      scrollLessonToTop()
     } else {
       const nextMod = getNextModuleId(moduleId)
       if (nextMod) {
@@ -513,7 +733,7 @@ export default function CourseLessonPage() {
       const currentSection = moduleData!.sections[currentIdx]
       if (!currentSection) return
       if (isKnowledgeCheck && !quizPassed) return
-      const response = await fetch('/api/notes', {
+      const response = await apiFetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -598,11 +818,8 @@ export default function CourseLessonPage() {
       const prefix = match[1];
       let scenes;
       try {
-        // Safe alternative to eval: since it's an array of objects, we use JSON.parse.
-        // Convert JS single-quote keys/strings to double-quotes if necessary, 
-        // though standard JSON requires double-quotes. Assuming the backend sends valid JSON-like structures:
         const jsonStr = match[2]
-          .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?:/g, '"\$2": ')
+          .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?:/g, '"$2": ')
           .replace(/'/g, '"')
           .replace(/,\s*}/g, '}');
         scenes = JSON.parse(jsonStr);
@@ -682,10 +899,21 @@ export default function CourseLessonPage() {
     ...(currentSection?.explainer?.length && !isKnowledgeCheck ? [sectionVideoId(moduleId, currentSection.section_id)] : []),
   ]
 
+  const hasQuizSection = Boolean(
+    moduleData?.sections.some((s) => s.section_title.trim().toLowerCase() === 'knowledge check')
+  )
+
+  const needsReturnPrompt =
+    Boolean(moduleData?.returnState) &&
+    moduleData!.returnState!.kind !== 'first_visit' &&
+    !lockedByModule &&
+    returnChoiceModuleId !== moduleId
+
   const showModuleCountdown =
     Boolean(moduleData) &&
     !lockedByModule &&
     !isKnowledgeCheck &&
+    !needsReturnPrompt &&
     countdownDoneModuleId !== moduleId
 
   const tutorReadyToStart =
@@ -693,10 +921,21 @@ export default function CourseLessonPage() {
     Boolean(currentSection) &&
     !lockedByModule &&
     !isKnowledgeCheck &&
+    !needsReturnPrompt &&
     countdownDoneModuleId === moduleId
 
   return (
     <div id="lesson-screen" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden', fontFamily: '"Charter", Georgia, serif' }}>
+      {needsReturnPrompt && moduleData?.returnState && (
+        <ModuleReturnPrompt
+          moduleCode={moduleCode}
+          moduleTitle={moduleData.module_title}
+          returnState={moduleData.returnState}
+          hasQuizSection={hasQuizSection}
+          busyAction={returnBusyAction}
+          onAction={handleReturnAction}
+        />
+      )}
       {showModuleCountdown && moduleData && (
         <ModuleCountdown
           key={moduleId}
@@ -762,6 +1001,7 @@ export default function CourseLessonPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          {desktop && tutorPresent && <TutorToggle open={tutorPanel.open} controlsId="lesson-tutor" onToggle={toggleTutor} />}
           <div style={{ fontFamily: '"Montserrat", sans-serif', fontSize: 11, color: 'var(--ink-faint)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.1em' }}>
             Section {currentIdx + 1} / {moduleData?.sections.length || 0}
           </div>
@@ -784,9 +1024,17 @@ export default function CourseLessonPage() {
         </div>
       </div>
 
-      <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+      <div
+        id="lesson-columns"
+        ref={desktop ? setLessonRowEl : undefined}
+        data-tutor-layout={desktop && tutorPresent ? tutorPanel.layout : undefined}
+        data-tutor-open={desktop && tutorPresent ? String(tutorPanel.open) : undefined}
+        style={{ display: 'flex', flex: 1, minHeight: 0 }}
+      >
         {/* Main Content Area */}
         <div 
+          id="lesson-scroll"
+          className="lesson-content-col"
           style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowY: 'auto' }}
           onScroll={(e) => {
             const el = e.currentTarget;
@@ -857,21 +1105,21 @@ export default function CourseLessonPage() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       padding: '40px',
-                      background: '#1f2937', // gray-800
-                      border: '1px solid #4b5563', // gray-600
+                      background: '#1f2937',
+                      border: '1px solid #4b5563',
                       borderRadius: '12px',
                       maxWidth: '560px',
                       margin: '30px auto',
                       textAlign: 'center',
-                      color: '#ffffff', // white
+                      color: '#ffffff',
                       boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.5)',
                       fontFamily: 'Montserrat, sans-serif'
                     }}>
                       <div style={{
                         width: '64px',
                         height: '64px',
-                        background: 'rgba(239, 68, 68, 0.1)', // red low opacity
-                        color: '#ef4444', // red-500
+                        background: 'rgba(239, 68, 68, 0.1)',
+                        color: '#ef4444',
                         borderRadius: '9999px',
                         display: 'flex',
                         alignItems: 'center',
@@ -890,15 +1138,15 @@ export default function CourseLessonPage() {
                       <div style={{
                         width: '100%',
                         textAlign: 'left',
-                        background: '#111827', // gray-900
+                        background: '#111827',
                         padding: '20px',
                         borderRadius: '8px',
-                        border: '1px solid #374151', // gray-700
+                        border: '1px solid #374151',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '16px',
                         fontSize: '12.5px',
-                        color: '#d1d5db', // gray-300
+                        color: '#d1d5db',
                         marginBottom: '32px',
                         lineHeight: 1.5
                       }}>
@@ -920,8 +1168,8 @@ export default function CourseLessonPage() {
                         onClick={handleAgreeProctoring}
                         style={{
                           width: '100%',
-                          background: '#ef4444', // red-500
-                          color: '#ffffff', // white
+                          background: '#ef4444',
+                          color: '#ffffff',
                           fontWeight: 600,
                           padding: '12px 24px',
                           borderRadius: '8px',
@@ -936,320 +1184,6 @@ export default function CourseLessonPage() {
                         I Agree, Start Knowledge Check
                       </button>
                     </div>
-                  ) : (!config.gates.bypassMobileCameraRequired && mobileStatus !== 'live' && !mobileMonitoringStarted) ? (
-                    <div style={{
-                      maxWidth: 680,
-                      margin: '32px auto',
-                      padding: '40px 32px',
-                      borderRadius: 20,
-                      background: 'linear-gradient(150deg, #0d2230 0%, #06141d 100%)',
-                      border: '1px solid rgba(79, 179, 196, 0.24)',
-                      boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
-                      position: 'relative',
-                      overflow: 'hidden',
-                      textAlign: 'center',
-                      fontFamily: '"Montserrat", sans-serif',
-                    }}>
-                      {/* Ambient background glow */}
-                      <div style={{
-                        position: 'absolute',
-                        top: -90,
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        width: 340,
-                        height: 180,
-                        background: 'radial-gradient(circle, rgba(79, 179, 196, 0.22), transparent 70%)',
-                        pointerEvents: 'none',
-                      }} />
-
-                      {/* Header badge & icon */}
-                      <div style={{
-                        width: 58,
-                        height: 58,
-                        margin: '0 auto 16px',
-                        borderRadius: 16,
-                        background: 'linear-gradient(135deg, rgba(79, 179, 196, 0.20), rgba(61, 214, 140, 0.12))',
-                        border: '1px solid rgba(79, 179, 196, 0.35)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#4fb3c4',
-                        boxShadow: '0 8px 24px rgba(79, 179, 196, 0.16)',
-                      }}>
-                        <Smartphone size={28} />
-                      </div>
-
-                      <span style={{
-                        display: 'inline-block',
-                        padding: '4px 12px',
-                        borderRadius: 999,
-                        background: 'rgba(79, 179, 196, 0.12)',
-                        border: '1px solid rgba(79, 179, 196, 0.30)',
-                        color: '#4fb3c4',
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        letterSpacing: '0.14em',
-                        textTransform: 'uppercase',
-                        marginBottom: 12,
-                      }}>
-                        Dual-Camera Exam Requirement
-                      </span>
-
-                      <h2 style={{
-                        fontSize: 'clamp(22px, 3vw, 26px)',
-                        fontWeight: 800,
-                        color: '#ffffff',
-                        letterSpacing: '-0.02em',
-                        margin: '0 0 10px',
-                        lineHeight: 1.25,
-                      }}>
-                        Link Your Phone to Continue
-                      </h2>
-
-                      <p style={{
-                        fontSize: 14,
-                        color: 'rgba(229, 238, 241, 0.76)',
-                        lineHeight: 1.6,
-                        maxWidth: 500,
-                        margin: '0 auto 22px',
-                        fontFamily: '"Source Sans 3", sans-serif',
-                      }}>
-                        To verify assessment integrity, secondary mobile camera monitoring is required. Set up your phone to capture a clear side view using its back camera:
-                      </p>
-
-                      {/* Setup visual example */}
-                      <div style={{
-                        margin: '0 auto 24px',
-                        maxWidth: 540,
-                        borderRadius: 14,
-                        overflow: 'hidden',
-                        border: '1px solid rgba(79, 179, 196, 0.28)',
-                        boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
-                        background: '#040d12',
-                        position: 'relative',
-                      }}>
-                        <div style={{ position: 'relative', width: '100%', height: 260 }}>
-                          <Image
-                            src="/proctor-phone-setup.jpg"
-                            alt="Recommended mobile camera proctoring setup: side view using phone back camera"
-                            fill
-                            style={{ objectFit: 'cover' }}
-                            sizes="(max-width: 768px) 100vw, 540px"
-                            priority
-                          />
-                          <div style={{
-                            position: 'absolute',
-                            bottom: 0,
-                            left: 0,
-                            right: 0,
-                            background: 'linear-gradient(to top, rgba(6, 20, 29, 0.96) 0%, rgba(6, 20, 29, 0.65) 65%, transparent 100%)',
-                            padding: '16px 18px 12px',
-                            textAlign: 'left',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 12,
-                          }}>
-                            <div>
-                              <div style={{ color: '#ffffff', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span>✓ Side View Setup (Mobile Back Camera)</span>
-                              </div>
-                              <div style={{ color: 'rgba(229, 238, 241, 0.82)', fontSize: 11.5, marginTop: 2, fontFamily: '"Source Sans 3", sans-serif' }}>
-                                Point phone back camera at a side view of student (1–1.5m away), capturing you, desk &amp; laptop screen
-                              </div>
-                            </div>
-                            <span style={{
-                              padding: '3px 9px',
-                              borderRadius: 6,
-                              background: 'rgba(61, 214, 140, 0.18)',
-                              border: '1px solid rgba(61, 214, 140, 0.35)',
-                              color: '#3dd68c',
-                              fontSize: 10,
-                              fontWeight: 700,
-                              letterSpacing: '0.08em',
-                              textTransform: 'uppercase',
-                              flexShrink: 0,
-                            }}>
-                              Side View
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Step by Step Cards */}
-                      <div style={{
-                        display: 'grid',
-                        gap: 10,
-                        textAlign: 'left',
-                        maxWidth: 540,
-                        margin: '0 auto 24px',
-                      }}>
-                        {/* Step 1 */}
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 14,
-                          padding: '13px 18px',
-                          borderRadius: 12,
-                          background: 'rgba(255, 255, 255, 0.045)',
-                          border: '1px solid rgba(255, 255, 255, 0.08)',
-                        }}>
-                          <div style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 8,
-                            background: 'rgba(79, 179, 196, 0.18)',
-                            color: '#4fb3c4',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 12,
-                            fontWeight: 800,
-                            fontFamily: '"JetBrains Mono", monospace',
-                            flexShrink: 0,
-                          }}>
-                            1
-                          </div>
-                          <div style={{ flex: 1, fontSize: 13.5, color: '#e5eef1', lineHeight: 1.45 }}>
-                            Open the <strong style={{ color: '#ffffff', fontWeight: 700 }}>LMS Mobile App</strong> on your phone
-                          </div>
-                        </div>
-
-                        {/* Step 2 */}
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 14,
-                          padding: '13px 18px',
-                          borderRadius: 12,
-                          background: 'rgba(255, 255, 255, 0.045)',
-                          border: '1px solid rgba(255, 255, 255, 0.08)',
-                        }}>
-                          <div style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 8,
-                            background: 'rgba(79, 179, 196, 0.18)',
-                            color: '#4fb3c4',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 12,
-                            fontWeight: 800,
-                            fontFamily: '"JetBrains Mono", monospace',
-                            flexShrink: 0,
-                          }}>
-                            2
-                          </div>
-                          <div style={{ flex: 1, fontSize: 13.5, color: '#e5eef1', lineHeight: 1.45 }}>
-                            Tap <strong style={{ color: '#ffffff', fontWeight: 700 }}>Scan Desktop QR Code</strong>
-                          </div>
-                        </div>
-
-                        {/* Step 3 */}
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 14,
-                          padding: '13px 18px',
-                          borderRadius: 12,
-                          background: 'rgba(255, 255, 255, 0.045)',
-                          border: '1px solid rgba(255, 255, 255, 0.08)',
-                        }}>
-                          <div style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 8,
-                            background: 'rgba(212, 165, 55, 0.18)',
-                            color: '#d4a537',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 12,
-                            fontWeight: 800,
-                            fontFamily: '"JetBrains Mono", monospace',
-                            flexShrink: 0,
-                          }}>
-                            3
-                          </div>
-                          <div style={{ flex: 1, fontSize: 13.5, color: '#e5eef1', lineHeight: 1.45 }}>
-                            Scan the <strong style={{ color: '#ffffff', fontWeight: 700 }}>QR code shown in the sidebar</strong> &amp; position phone to your side with the back camera facing you
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Helpful banner pointing to sidebar QR */}
-                      <div style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '8px 16px',
-                        borderRadius: 999,
-                        background: 'rgba(61, 214, 140, 0.10)',
-                        border: '1px solid rgba(61, 214, 140, 0.25)',
-                        color: '#3dd68c',
-                        fontSize: 12,
-                        fontWeight: 650,
-                        marginBottom: 26,
-                      }}>
-                        <QrCode size={15} />
-                        <span>QR code is waiting in the Exam Integrity panel on the right</span>
-                      </div>
-
-                      {/* Download Section */}
-                      <div style={{
-                        borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                        paddingTop: 20,
-                      }}>
-                        <div style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(229, 238, 241, 0.52)', fontWeight: 700, marginBottom: 14 }}>
-                          Need to install the companion app?
-                        </div>
-                        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-                          <a
-                            href={mobileAppDownload.android.url}
-                            download={mobileAppDownload.android.fileName}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '10px 18px',
-                              borderRadius: 10,
-                              background: 'linear-gradient(135deg, #0f766e, #115e59)',
-                              boxShadow: '0 8px 20px rgba(15, 118, 110, 0.25)',
-                              color: '#ffffff',
-                              fontWeight: 700,
-                              fontSize: 12.5,
-                              textDecoration: 'none',
-                              transition: 'transform 0.18s, box-shadow 0.18s',
-                            }}
-                          >
-                            <Download size={15} />
-                            <span>Download Android APK</span>
-                          </a>
-                          <a
-                            href={mobileAppDownload.ios.url}
-                            download={mobileAppDownload.ios.fileName}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '10px 18px',
-                              borderRadius: 10,
-                              background: 'rgba(255, 255, 255, 0.07)',
-                              border: '1px solid rgba(255, 255, 255, 0.16)',
-                              color: '#ffffff',
-                              fontWeight: 700,
-                              fontSize: 12.5,
-                              textDecoration: 'none',
-                              transition: 'transform 0.18s, background 0.18s',
-                            }}
-                          >
-                            <Download size={15} />
-                            <span>Download iOS IPA</span>
-                          </a>
-                        </div>
-                      </div>
-                    </div>
                   ) : (
                     <AntiCheatWrapper 
                       isViolatingProctoring={isViolatingProctoring}
@@ -1260,12 +1194,330 @@ export default function CourseLessonPage() {
                       lockedIncidents={combinedLockedIncidents}
                       warningIncidents={combinedWarningIncidents}
                     >
-                      <SecureQuiz
-                        moduleId={moduleId}
-                        moduleTitle={moduleData?.module_title || moduleBadgeLabel}
-                        alreadyPassed={quizPassed}
-                        onPassed={() => setQuizPassed(true)}
-                      />
+                      {(!config.gates.bypassMobileCameraRequired && mobileStatus !== 'live' && !mobileMonitoringStarted) ? (
+                        <div style={{
+                          maxWidth: 680,
+                          margin: '32px auto',
+                          padding: '40px 32px',
+                          borderRadius: 20,
+                          background: 'linear-gradient(150deg, #0d2230 0%, #06141d 100%)',
+                          border: '1px solid rgba(79, 179, 196, 0.24)',
+                          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                          position: 'relative',
+                          overflow: 'hidden',
+                          textAlign: 'center',
+                          fontFamily: '"Montserrat", sans-serif',
+                        }}>
+                          {/* Ambient background glow */}
+                          <div style={{
+                            position: 'absolute',
+                            top: -90,
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                            width: 340,
+                            height: 180,
+                            background: 'radial-gradient(circle, rgba(79, 179, 196, 0.22), transparent 70%)',
+                            pointerEvents: 'none',
+                          }} />
+
+                          {/* Header badge & icon */}
+                          <div style={{
+                            width: 58,
+                            height: 58,
+                            margin: '0 auto 16px',
+                            borderRadius: 16,
+                            background: 'linear-gradient(135deg, rgba(79, 179, 196, 0.20), rgba(61, 214, 140, 0.12))',
+                            border: '1px solid rgba(79, 179, 196, 0.35)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#4fb3c4',
+                            boxShadow: '0 8px 24px rgba(79, 179, 196, 0.16)',
+                          }}>
+                            <Smartphone size={28} />
+                          </div>
+
+                          <span style={{
+                            display: 'inline-block',
+                            padding: '4px 12px',
+                            borderRadius: 999,
+                            background: 'rgba(79, 179, 196, 0.12)',
+                            border: '1px solid rgba(79, 179, 196, 0.30)',
+                            color: '#4fb3c4',
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            letterSpacing: '0.14em',
+                            textTransform: 'uppercase',
+                            marginBottom: 12,
+                          }}>
+                            Dual-Camera Exam Requirement
+                          </span>
+
+                          <h2 style={{
+                            fontSize: 'clamp(22px, 3vw, 26px)',
+                            fontWeight: 800,
+                            color: '#ffffff',
+                            letterSpacing: '-0.02em',
+                            margin: '0 0 10px',
+                            lineHeight: 1.25,
+                          }}>
+                            Link Your Phone to Continue
+                          </h2>
+
+                          <p style={{
+                            fontSize: 14,
+                            color: 'rgba(229, 238, 241, 0.76)',
+                            lineHeight: 1.6,
+                            maxWidth: 500,
+                            margin: '0 auto 22px',
+                            fontFamily: '"Source Sans 3", sans-serif',
+                          }}>
+                            To verify assessment integrity, secondary mobile camera monitoring is required. Set up your phone to capture a clear side view using its back camera:
+                          </p>
+
+                          {/* Setup visual example */}
+                          <div style={{
+                            margin: '0 auto 24px',
+                            maxWidth: 540,
+                            borderRadius: 14,
+                            overflow: 'hidden',
+                            border: '1px solid rgba(79, 179, 196, 0.28)',
+                            boxShadow: '0 12px 30px rgba(0, 0, 0, 0.35)',
+                            background: '#040d12',
+                            position: 'relative',
+                          }}>
+                            <div style={{ position: 'relative', width: '100%', height: 260 }}>
+                              <Image
+                                src="/proctor-phone-setup.jpg"
+                                alt="Recommended mobile camera proctoring setup: side view using phone back camera"
+                                fill
+                                style={{ objectFit: 'cover' }}
+                                sizes="(max-width: 768px) 100vw, 540px"
+                                priority
+                              />
+                              <div style={{
+                                position: 'absolute',
+                                bottom: 0,
+                                left: 0,
+                                right: 0,
+                                background: 'linear-gradient(to top, rgba(6, 20, 29, 0.96) 0%, rgba(6, 20, 29, 0.65) 65%, transparent 100%)',
+                                padding: '16px 18px 12px',
+                                textAlign: 'left',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 12,
+                              }}>
+                                <div>
+                                  <div style={{ color: '#ffffff', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+                                    <span>✓ Side View Setup (Mobile Back Camera)</span>
+                                  </div>
+                                  <div style={{ color: 'rgba(229, 238, 241, 0.82)', fontSize: 11.5, marginTop: 2, fontFamily: '"Source Sans 3", sans-serif' }}>
+                                    Point phone back camera at a side view of student (1–1.5m away), capturing you, desk &amp; laptop screen
+                                  </div>
+                                </div>
+                                <span style={{
+                                  padding: '3px 9px',
+                                  borderRadius: 6,
+                                  background: 'rgba(61, 214, 140, 0.18)',
+                                  border: '1px solid rgba(61, 214, 140, 0.35)',
+                                  color: '#3dd68c',
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  letterSpacing: '0.08em',
+                                  textTransform: 'uppercase',
+                                  flexShrink: 0,
+                                }}>
+                                  Side View
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Step by Step Cards */}
+                          <div style={{
+                            display: 'grid',
+                            gap: 10,
+                            textAlign: 'left',
+                            maxWidth: 540,
+                            margin: '0 auto 24px',
+                          }}>
+                            {/* Step 1 */}
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 14,
+                              padding: '13px 18px',
+                              borderRadius: 12,
+                              background: 'rgba(255, 255, 255, 0.045)',
+                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                            }}>
+                              <div style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: 8,
+                                background: 'rgba(79, 179, 196, 0.18)',
+                                color: '#4fb3c4',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: 12,
+                                fontWeight: 800,
+                                fontFamily: '"JetBrains Mono", monospace',
+                                flexShrink: 0,
+                              }}>
+                                1
+                              </div>
+                              <div style={{ flex: 1, fontSize: 13.5, color: '#e5eef1', lineHeight: 1.45 }}>
+                                Open the <strong style={{ color: '#ffffff', fontWeight: 700 }}>LMS Mobile App</strong> on your phone
+                              </div>
+                            </div>
+
+                            {/* Step 2 */}
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 14,
+                              padding: '13px 18px',
+                              borderRadius: 12,
+                              background: 'rgba(255, 255, 255, 0.045)',
+                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                            }}>
+                              <div style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: 8,
+                                background: 'rgba(79, 179, 196, 0.18)',
+                                color: '#4fb3c4',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: 12,
+                                fontWeight: 800,
+                                fontFamily: '"JetBrains Mono", monospace',
+                                flexShrink: 0,
+                              }}>
+                                2
+                              </div>
+                              <div style={{ flex: 1, fontSize: 13.5, color: '#e5eef1', lineHeight: 1.45 }}>
+                                Tap <strong style={{ color: '#ffffff', fontWeight: 700 }}>Scan Desktop QR Code</strong>
+                              </div>
+                            </div>
+
+                            {/* Step 3 */}
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 14,
+                              padding: '13px 18px',
+                              borderRadius: 12,
+                              background: 'rgba(255, 255, 255, 0.045)',
+                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                            }}>
+                              <div style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: 8,
+                                background: 'rgba(212, 165, 55, 0.18)',
+                                color: '#d4a537',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: 12,
+                                fontWeight: 800,
+                                fontFamily: '"JetBrains Mono", monospace',
+                                flexShrink: 0,
+                              }}>
+                                3
+                              </div>
+                              <div style={{ flex: 1, fontSize: 13.5, color: '#e5eef1', lineHeight: 1.45 }}>
+                                Scan the <strong style={{ color: '#ffffff', fontWeight: 700 }}>QR code shown in the sidebar</strong> &amp; position phone to your side with the back camera facing you
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Helpful banner pointing to sidebar QR */}
+                          <div style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '8px 16px',
+                            borderRadius: 999,
+                            background: 'rgba(61, 214, 140, 0.10)',
+                            border: '1px solid rgba(61, 214, 140, 0.25)',
+                            color: '#3dd68c',
+                            fontSize: 12,
+                            fontWeight: 650,
+                            marginBottom: 26,
+                          }}>
+                            <QrCode size={15} />
+                            <span>QR code is waiting in the Exam Integrity panel on the right</span>
+                          </div>
+
+                          {/* Download Section */}
+                          <div style={{
+                            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                            paddingTop: 20,
+                          }}>
+                            <div style={{ fontSize: 11, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(229, 238, 241, 0.52)', fontWeight: 700, marginBottom: 14 }}>
+                              Need to install the companion app?
+                            </div>
+                            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+                              <a
+                                href={mobileAppDownload.android.url}
+                                download={mobileAppDownload.android.fileName}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  padding: '10px 18px',
+                                  borderRadius: 10,
+                                  background: 'linear-gradient(135deg, #0f766e, #115e59)',
+                                  boxShadow: '0 8px 20px rgba(15, 118, 110, 0.25)',
+                                  color: '#ffffff',
+                                  fontWeight: 700,
+                                  fontSize: 12.5,
+                                  textDecoration: 'none',
+                                  transition: 'transform 0.18s, box-shadow 0.18s',
+                                }}
+                              >
+                                <Download size={15} />
+                                <span>Download Android APK</span>
+                              </a>
+                              <a
+                                href={mobileAppDownload.ios.url}
+                                download={mobileAppDownload.ios.fileName}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  padding: '10px 18px',
+                                  borderRadius: 10,
+                                  background: 'rgba(255, 255, 255, 0.07)',
+                                  border: '1px solid rgba(255, 255, 255, 0.16)',
+                                  color: '#ffffff',
+                                  fontWeight: 700,
+                                  fontSize: 12.5,
+                                  textDecoration: 'none',
+                                  transition: 'transform 0.18s, background 0.18s',
+                                }}
+                              >
+                                <Download size={15} />
+                                <span>Download iOS IPA</span>
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <SecureQuiz
+                          moduleId={moduleId}
+                          moduleTitle={moduleData?.module_title || moduleBadgeLabel}
+                          alreadyPassed={quizPassed}
+                          onPassed={() => setQuizPassed(true)}
+                          onReviewWithTutor={handleReviewFailedQuizWithTutor}
+                          onRestartModule={() => void handleReturnAction('learn_again')}
+                        />
+                      )}
                     </AntiCheatWrapper>
                   )
                 ) : (
@@ -1345,7 +1597,7 @@ export default function CourseLessonPage() {
               onClick={() => {
                 setCurrentIdx(idx)
                 loadSectionContent(moduleId, moduleData.sections[idx].section_id)
-                window.scrollTo(0, 0)
+                scrollLessonToTop()
               }}
             />
           ))}
@@ -1375,6 +1627,9 @@ export default function CourseLessonPage() {
     {currentSection?.section_title === 'Knowledge Check' ? (
       <div style={{ 
         width: '320px', 
+        flexShrink: 0,
+        minHeight: 0,
+        overflowY: 'auto',
         borderLeft: '1px solid var(--line-soft)', 
         background: 'var(--bg-alt)',
         display: 'flex', 
@@ -1382,9 +1637,81 @@ export default function CourseLessonPage() {
         padding: '24px' 
       }}>
         <h3 style={{ fontFamily: 'Montserrat', fontSize: 18, fontWeight: 600, color: 'var(--ink)' }}>Exam Integrity</h3>
-        <p style={{ fontSize: 13, color: 'var(--ink-soft)', marginTop: 8, marginBottom: 24, lineHeight: 1.5 }}>
-          Your camera is active to ensure academic integrity. Please face the screen during the entire Knowledge Check.
+        <p style={{ fontSize: 13, color: 'var(--ink-soft)', marginTop: 8, marginBottom: 18, lineHeight: 1.5 }}>
+          Your camera{desktop ? ' and desktop system lockdown are' : ' is'} active to ensure academic integrity. Please face the screen during the entire Knowledge Check.
         </p>
+
+        {desktop && (
+          <div
+            style={{
+              marginBottom: 18,
+              padding: '14px 16px',
+              borderRadius: 12,
+              border: desktopLockedDown
+                ? '1px solid rgba(16, 185, 129, 0.45)'
+                : '1px solid rgba(245, 158, 11, 0.45)',
+              background: desktopLockedDown
+                ? 'rgba(16, 185, 129, 0.08)'
+                : 'rgba(245, 158, 11, 0.08)',
+              fontFamily: 'Montserrat, sans-serif',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: 'var(--ink)' }}>
+                <span aria-hidden="true">{desktopLockedDown ? '🔒' : '🔓'}</span>
+                <span>Desktop App Lockdown</span>
+              </div>
+              <span
+                style={{
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  background: desktopLockedDown ? 'rgba(16, 185, 129, 0.18)' : 'rgba(245, 158, 11, 0.18)',
+                  color: desktopLockedDown ? '#10b981' : '#d97706',
+                }}
+              >
+                {desktopLockedDown ? 'Locked' : 'Unlocked'}
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gap: 5, fontSize: 11.5, color: 'var(--ink-soft)', lineHeight: 1.4 }}>
+              <div>
+                {desktopLockedDown ? '✓' : '•'}{' '}
+                {typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent || '')
+                  ? 'App Switcher (Alt+Tab), Taskbar & Win keys locked'
+                  : 'App Switcher (Cmd+Tab), Dock & Menu Bar locked'}
+              </div>
+              <div>{desktopLockedDown ? '✓' : '•'} Screenshots &amp; screen recording blacked out</div>
+              <div>{desktopLockedDown ? '✓' : '•'} Background AI, chat &amp; overlay apps isolated</div>
+            </div>
+
+            {!desktopLockedDown && (
+              <button
+                type="button"
+                onClick={() => window.__UKATI_DESKTOP__?.setLockdown(true)}
+                style={{
+                  marginTop: 12,
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(16, 185, 129, 0.5)',
+                  background: '#10b981',
+                  color: '#ffffff',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'Montserrat, sans-serif',
+                }}
+              >
+                Engage Desktop Lockdown
+              </button>
+            )}
+          </div>
+        )}
+
         {(isProctoringAgreed || config.gates.bypassIntegrityAgreement) ? (
           <>
             {proctorSessionId && !config.gates.bypassMobileCameraRequired && (
@@ -1491,6 +1818,20 @@ export default function CourseLessonPage() {
     ) : (
       <VoiceAssistantSidebar
         key={moduleId}
+        containerProps={desktop ? {
+          id: 'lesson-tutor',
+          className: 'lesson-tutor-col',
+          role: 'complementary',
+          'aria-label': 'AI tutor',
+          tabIndex: -1,
+          onKeyDown: (e) => {
+            if (e.key === 'Escape' && tutorPanel.layout === 'drawer' && tutorPanel.open) {
+              tutorPanel.setOpen(false)
+              document.getElementById('tutor-toggle')?.focus()
+            }
+          },
+        } : undefined}
+        suspended={desktop && !tutorPanel.open}
         moduleId={moduleId}
         moduleTitle={moduleData?.module_title}
         partNumber={partNumber}
@@ -1502,6 +1843,11 @@ export default function CourseLessonPage() {
         } : undefined}
         videos={lessonVideos}
         readyToStart={tutorReadyToStart}
+        lessonMode={lessonMode}
+        weakTopicsFocus={weakTopicsFocus}
+        spokenResumeRecap={spokenResumeRecap}
+        resetNonce={tutorResetNonce}
+        onRequestTeachMode={() => setLessonMode('teach')}
       />
     )}
   </div>

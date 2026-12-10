@@ -8,6 +8,7 @@ import { createClientComponentClient } from '@/lib/supabase'
 import ThemeToggle from '@/components/ThemeToggle'
 import { LogOut, Crown, ShieldCheck, ExternalLink } from 'lucide-react'
 import '../(dashboard)/dashboard-shell.css'
+import WebsiteOnlyGuard from '@/components/desktop/WebsiteOnly'
 
 const EMPLOYER_NAV = [
   { href: '/employer', label: 'Talent Directory' },
@@ -15,7 +16,7 @@ const EMPLOYER_NAV = [
   { href: '/courses', label: 'Courses', external: true },
 ]
 
-export default function EmployerLayout({ children }: { children: React.ReactNode }) {
+function EmployerShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const supabase = createClientComponentClient()
@@ -132,5 +133,15 @@ export default function EmployerLayout({ children }: { children: React.ReactNode
         </div>
       </footer>
     </div>
+  )
+}
+
+// Presentation guard for /employer routes. Not authorization: employer APIs verify the caller on
+// the server. The shell above (and its effects) only mounts once the platform is known to be a browser.
+export default function EmployerLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <WebsiteOnlyGuard>
+      <EmployerShell>{children}</EmployerShell>
+    </WebsiteOnlyGuard>
   )
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { createClientComponentClient } from '@/lib/supabase'
+import { apiFetch } from '@/lib/apiClient'
 import { useSelectedCourse } from '@/components/SelectedCourseContext'
 import {
   COURSES,
@@ -42,7 +43,7 @@ export default function CertificatePage() {
   const [claimError, setClaimError] = useState<string | null>(null)
 
   const reloadProgress = async () => {
-    const progressRes = await fetch('/api/progress')
+    const progressRes = await apiFetch('/api/progress')
     if (progressRes.ok) {
       setProgress(await progressRes.json() as ProgressData)
     }
@@ -54,7 +55,7 @@ export default function CertificatePage() {
       if (!user) { router.push('/login'); return }
 
       const [progressRes, studentRes] = await Promise.all([
-        fetch('/api/progress'),
+        apiFetch('/api/progress'),
         supabase.from('students').select('name').eq('id', user.id).single(),
       ])
 
@@ -79,7 +80,7 @@ export default function CertificatePage() {
     setClaimingId(courseId)
     setClaimError(null)
     try {
-      const res = await fetch('/api/certificate', {
+      const res = await apiFetch('/api/certificate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ courseId }),

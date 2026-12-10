@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Lock, CheckCircle2, ArrowRight, Award, Sparkles } from 'lucide-react'
 import { useSelectedCourse } from '@/components/SelectedCourseContext'
+import { apiFetch } from '@/lib/apiClient'
 import {
   COURSES,
   COURSE_BY_ID,
@@ -42,7 +43,7 @@ export default function CoursesPage() {
     }
 
     const loadProgress = () => {
-      fetch('/api/progress')
+      apiFetch('/api/progress')
         .then((response) => response.ok ? response.json() : null)
         .then((progress) => {
           if (!progress) return
