@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { CLAUDE_MODEL, NO_THINKING, responseText } from '@/lib/claude'
+import { requireRequestUser } from '@/lib/auth/request-user'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -176,6 +177,9 @@ Return ONLY the JSON object.`
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+
     const { content } = await req.json() as { content: string }
     if (!content?.trim()) return NextResponse.json({ svg: null })
 

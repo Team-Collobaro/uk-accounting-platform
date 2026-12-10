@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient, supabaseAdmin } from '@/lib/supabase-server'
+import { resolveRequestAuth, RequestAuthError } from '@/lib/auth/request-user'
+import { parseClientKind } from '@/lib/auth/session-token'
 import {
   getClientGeoInfo,
-  extractSessionId,
   registerActiveSession,
+  type SessionPlatform,
 } from '@/lib/sessionManagement'
 
 export const runtime = 'nodejs'
@@ -11,60 +12,32 @@ export const runtime = 'nodejs'
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as {
-      platform?: 'web' | 'mobile'
-      sessionId?: string
+      platform?: SessionPlatform
+      clientKind?: string
     }
 
-    const platform: 'web' | 'mobile' = body.platform === 'mobile' ? 'mobile' : 'web'
+    const platform: SessionPlatform = body.platform === 'mobile' ? 'mobile' : 'web'
 
-    let userId: string | null = null
-    let sessionId: string | null = body.sessionId ?? null
-
-    // 1. Check Bearer token first (Mobile or direct API clients)
-    const authHeader = req.headers.get('authorization')
-    if (authHeader?.startsWith('Bearer ')) {
-      const token = authHeader.slice('Bearer '.length)
-      const { data: authData, error } = await supabaseAdmin.auth.getUser(token)
-      if (!error && authData?.user) {
-        userId = authData.user.id
-        const extracted = extractSessionId(token)
-        if (extracted) sessionId = extracted
+    let auth
+    try {
+      auth = await resolveRequestAuth(req)
+    } catch (err) {
+      if (err instanceof RequestAuthError) {
+        return NextResponse.json({ error: err.message, code: err.code }, { status: 401 })
       }
+      throw err
     }
 
-    // 2. Check browser cookies if not resolved
-    if (!userId) {
-      const supabase = await createServerSupabaseClient()
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser()
-
-      if (!userError && user) {
-        userId = user.id
-        if (!sessionId) {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession()
-          if (session?.access_token) {
-            const extracted = extractSessionId(session.access_token)
-            if (extracted) sessionId = extracted
-          }
-        }
-      }
-    }
-
-    if (!userId) {
+    if (!auth?.user) {
       return NextResponse.json(
         { error: 'Unauthorized', code: 'AUTH_REQUIRED' },
         { status: 401 }
       )
     }
 
-    if (!sessionId) {
-      sessionId = userId
-    }
-
+    const userId = auth.user.id
+    const sessionId = auth.sessionId ?? userId
+    const clientKind = parseClientKind(req.headers.get('x-client-kind') ?? body.clientKind) ?? undefined
     const geo = getClientGeoInfo(req.headers)
 
     const result = await registerActiveSession({
@@ -72,7 +45,19 @@ export async function POST(req: NextRequest) {
       platform,
       sessionId,
       geo,
+      clientKind,
     })
+
+    if (result.stale) {
+      return NextResponse.json(
+        {
+          error: 'Session has been superseded elsewhere',
+          reason: 'superseded',
+          code: 'SESSION_SUPERSEDED',
+        },
+        { status: 409 }
+      )
+    }
 
     return NextResponse.json({
       success: true,

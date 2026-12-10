@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient, getStudent, saveSession, updateSession, supabaseAdmin } from '@/lib/supabase-server'
+import { getStudent, saveSession, updateSession, supabaseAdmin } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { searchSimilar } from '@/lib/retrieval'
 import { anthropicClient, tutorStream } from '@/lib/anthropic'
 import { logUsage, calculateCost } from '@/lib/costTracker'
@@ -7,6 +8,7 @@ import type { ChatMessage } from '@/types'
 import { canAccessModule, previousModuleId } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
 import { getSectionLessonPlan } from '@/lib/lessonBeats'
+import { getModuleSections, getSectionContent } from '@/lib/courseHtml'
 import {
   buildClassroomTaskPrompt,
   createInitialClassroomState,
@@ -29,12 +31,9 @@ export const maxDuration = 60
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const body = await req.json() as {
       message: string
@@ -48,6 +47,8 @@ export async function POST(req: NextRequest) {
       explainerIds?: string[]
       /** Optional hint to reset a completed section for a fresh walkthrough */
       resetSection?: boolean
+      /** Optional missed quiz topics to focus on during weak-area review */
+      weakTopicsFocus?: string[]
     }
 
     const {
@@ -61,19 +62,47 @@ export async function POST(req: NextRequest) {
       completedSections,
       explainerIds,
       resetSection,
+      weakTopicsFocus,
     } = body
 
     if (!message || !MODULE_ID_PATTERN.test(moduleId ?? '') || message.length > 8_000) {
       return NextResponse.json({ error: 'message and moduleId are required' }, { status: 400 })
     }
-    if (!await canAccessModule(user.id, moduleId)) {
+    const sectionId = currentSection?.sectionId ?? ''
+    const sectionTitle = currentSection?.sectionTitle ?? moduleTitle ?? moduleId
+    const plan = sectionId ? getSectionLessonPlan(moduleId, sectionId) : { beats: [], annotatedHtml: '' }
+    const beats = plan.beats
+
+    // 1. Run independent access, student, section progress, and session queries in parallel (1 roundtrip instead of 4)
+    const [hasAccess, student, secProgressRes, clientSessionRes] = await Promise.all([
+      canAccessModule(user.id, moduleId),
+      getStudent(user.id),
+      sectionId && !resetSection
+        ? supabaseAdmin
+            .from('section_progress')
+            .select('teaching_points')
+            .eq('student_id', user.id)
+            .eq('module_id', moduleId)
+            .eq('section_id', sectionId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      sessionId
+        ? supabaseAdmin
+            .from('tutor_sessions')
+            .select('messages')
+            .eq('id', sessionId)
+            .eq('student_id', user.id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ])
+
+    if (!hasAccess) {
       return NextResponse.json(
         { error: 'Complete the previous module assessment first', prerequisite: previousModuleId(moduleId) },
         { status: 403 }
       )
     }
 
-    const student = await getStudent(user.id)
     const studentFirstName = (student.name || 'Student').split(/\s+/)[0] || 'Student'
 
     const mod = {
@@ -88,7 +117,9 @@ export async function POST(req: NextRequest) {
     const afterExplainer = message === '__EXPLAINER_DONE__'
     const isAutoStart = message === '__AUTO_START__' || afterExplainer
     const isSilenceCheckin = message === '__SILENCE_CHECKIN__'
-    const isSystemTrigger = isAutoStart || isSilenceCheckin
+    const isResumeRecap = message === '__RESUME_RECAP__'
+    const isWeakReview = message === '__WEAK_REVIEW__'
+    const isSystemTrigger = isAutoStart || isSilenceCheckin || isResumeRecap || isWeakReview
 
     const presented = (Array.isArray(explainerIds) && explainerIds.length ? explainerIds : [moduleId])
       .filter((id): id is string => typeof id === 'string' && (id === moduleId || id.startsWith(`${moduleId}/`)))
@@ -97,43 +128,28 @@ export async function POST(req: NextRequest) {
       ? (presented.map(videoNarration).filter(Boolean).join(' ') || null)
       : null
 
-    // 1. Decompose active section into atomic teaching beats (single source of truth from HTML)
-    const sectionId = currentSection?.sectionId ?? ''
-    const sectionTitle = currentSection?.sectionTitle ?? mod.title
-    const plan = sectionId ? getSectionLessonPlan(moduleId, sectionId) : { beats: [], annotatedHtml: '' }
-    const beats = plan.beats
-
-    // 2. Load server-owned ClassroomState from Supabase section_progress
+    // 2. Restore server-owned ClassroomState from section_progress
     let classroomState: ClassroomState = createInitialClassroomState(beats.length)
-    if (sectionId && !resetSection) {
-      try {
-        const { data: secRow } = await supabaseAdmin
-          .from('section_progress')
-          .select('teaching_points')
-          .eq('student_id', user.id)
-          .eq('module_id', moduleId)
-          .eq('section_id', sectionId)
-          .maybeSingle()
-
-        const parsed = parseSavedClassroomState(secRow?.teaching_points, beats.length)
-        if (parsed) {
-          // If student opens a previously completed section cleanly via auto-start, begin a fresh review pass
-          if (parsed.phase === 'COMPLETE' && isAutoStart) {
-            classroomState = createInitialClassroomState(beats.length)
-          } else {
-            classroomState = parsed
-          }
+    if (sectionId && !resetSection && secProgressRes?.data?.teaching_points) {
+      const parsed = parseSavedClassroomState(secProgressRes.data.teaching_points, beats.length)
+      if (parsed) {
+        if (parsed.phase === 'COMPLETE' && isAutoStart) {
+          classroomState = createInitialClassroomState(beats.length)
+        } else {
+          classroomState = parsed
         }
-      } catch {
-        // Fall back to fresh ClassroomState
       }
     }
 
-    // 3. Get or create tutor_sessions row, load recent history
+    // 3. Resolve tutor_sessions row & history (reuses parallel fetch when sessionId was provided)
     let currentSessionId = sessionId || classroomState.sessionId || undefined
     let history: ChatMessage[] = []
 
-    if (currentSessionId) {
+    if (sessionId && clientSessionRes?.data?.messages && Array.isArray(clientSessionRes.data.messages)) {
+      history = (clientSessionRes.data.messages as ChatMessage[]).slice(-20)
+    } else if (sessionId) {
+      currentSessionId = undefined
+    } else if (currentSessionId) {
       const { data: sessionData } = await supabaseAdmin
         .from('tutor_sessions')
         .select('messages')
@@ -201,11 +217,13 @@ export async function POST(req: NextRequest) {
           transition,
           allBeats: beats,
           explainerRecap,
+          weakTopicsFocus: Array.isArray(weakTopicsFocus)
+            ? weakTopicsFocus.filter((w): w is string => typeof w === 'string' && w.trim().length > 0).slice(0, 6)
+            : null,
         })
       : null
 
     // 6. Build grounded broader section context (HTML source of truth + FTS fallback)
-    const { getModuleSections, getSectionContent } = await import('@/lib/courseHtml')
     let ragContext = sectionId ? getSectionContent(moduleId, sectionId) : ''
 
     if (!ragContext) {
@@ -224,28 +242,28 @@ export async function POST(req: NextRequest) {
       } catch { /* DB unavailable */ }
     }
 
-    // Persist classroom state right away so even an interrupted stream keeps accurate state
-    if (sectionId) {
-      try {
-        await supabaseAdmin
-          .from('section_progress')
-          .upsert(
-            {
-              student_id: user.id,
-              module_id: moduleId,
-              section_id: sectionId,
-              section_title: sectionTitle,
-              status: transition.sectionComplete ? 'completed' : 'in_progress',
-              ...(transition.sectionComplete ? { completed_at: new Date().toISOString() } : {}),
-              teaching_point_idx: persistedState.beatIdx,
-              teaching_points: persistedState,
-            },
-            { onConflict: 'student_id,module_id,section_id' }
-          )
-      } catch (persistErr) {
-        console.error('Failed to persist classroom state:', persistErr)
-      }
-    }
+    // Fire classroom state persistence concurrently so it never blocks time-to-first-token
+    const persistStatePromise = sectionId
+      ? Promise.resolve(
+          supabaseAdmin
+            .from('section_progress')
+            .upsert(
+              {
+                student_id: user.id,
+                module_id: moduleId,
+                section_id: sectionId,
+                section_title: sectionTitle,
+                status: transition.sectionComplete ? 'completed' : 'in_progress',
+                ...(transition.sectionComplete ? { completed_at: new Date().toISOString() } : {}),
+                teaching_point_idx: persistedState.beatIdx,
+                teaching_points: persistedState,
+              },
+              { onConflict: 'student_id,module_id,section_id' }
+            )
+        ).catch((persistErr) => {
+          console.error('Failed to persist classroom state:', persistErr)
+        })
+      : Promise.resolve()
 
     // 7. Stream SSE response back to client (emit classroomState FIRST so whiteboard highlights immediately!)
     const encoder = new TextEncoder()
@@ -311,8 +329,11 @@ export async function POST(req: NextRequest) {
           const totalTokens = totalInputTokens + totalOutputTokens
           const cost = calculateCost(totalInputTokens, totalOutputTokens)
 
-          await updateSession(currentSessionId!, updatedMessages, totalTokens, cost)
-          await logUsage(user.id, currentSessionId!, totalInputTokens, totalOutputTokens)
+          await Promise.all([
+            persistStatePromise,
+            updateSession(currentSessionId!, updatedMessages, totalTokens, cost),
+            logUsage(user.id, currentSessionId!, totalInputTokens, totalOutputTokens),
+          ])
 
           controller.enqueue(
             encoder.encode(

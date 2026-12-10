@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSectionLessonPlan } from '@/lib/lessonBeats'
-import { createServerSupabaseClient } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { checkModuleAccess } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
 
@@ -13,9 +13,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const access = await checkModuleAccess(user.id, moduleId)
     if (!access.allowed) {

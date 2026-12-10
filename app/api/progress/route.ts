@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient, getStudent, getModuleProgress, supabaseAdmin } from '@/lib/supabase-server'
+import { getStudent, getModuleProgress, supabaseAdmin } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { getStudentCost } from '@/lib/costTracker'
 import {
   ALL_GRADED_MODULE_IDS,
@@ -13,14 +14,11 @@ import {
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const [student, moduleProgress, costReport] = await Promise.all([
       getStudent(user.id),
@@ -84,14 +82,10 @@ export async function GET(_req: NextRequest) {
   }
 }
 
-export async function POST(_req: NextRequest) {
+export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
 
     // Module completion is an assessment result, not a client-controlled state.
     // Section completion belongs to /api/notes; passed quizzes update modules internally.

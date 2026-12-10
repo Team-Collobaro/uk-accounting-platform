@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
-  createServerSupabaseClient,
   getStudent,
   saveQuizResult,
   updateModuleProgress,
   updateStudent,
   supabaseAdmin,
 } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { analyseProgress } from '@/lib/anthropic'
 import { isEligible, generateCertificate } from '@/lib/certificate'
 import {
@@ -43,12 +43,9 @@ function databaseErrorCode(error: unknown): string | undefined {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const body = await req.json() as { attemptId?: string; answers?: unknown }
     if (!body.attemptId || typeof body.attemptId !== 'string') {

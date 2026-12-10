@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSectionLessonPlan } from '@/lib/lessonBeats'
 import { parseSavedClassroomState } from '@/lib/classroomEngine'
-import { createServerSupabaseClient, supabaseAdmin } from '@/lib/supabase-server'
+import { supabaseAdmin } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { canAccessModule, previousModuleId } from '@/lib/course-access'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
 import type { ChatMessage } from '@/types'
@@ -17,9 +18,10 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
+
     if (!await canAccessModule(user.id, moduleId)) {
       return NextResponse.json(
         { error: 'Complete the previous module assessment first', prerequisite: previousModuleId(moduleId) },

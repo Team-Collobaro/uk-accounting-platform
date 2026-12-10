@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { CLAUDE_MODEL, NO_THINKING, responseText } from '@/lib/claude'
+import { requireRequestUser } from '@/lib/auth/request-user'
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY || ''
@@ -8,6 +9,9 @@ const anthropic = new Anthropic({
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+
     const { sectionTitle, plainText } = await req.json()
 
     if (!process.env.ANTHROPIC_API_KEY) {

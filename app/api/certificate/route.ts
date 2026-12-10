@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient, getStudent, supabaseAdmin } from '@/lib/supabase-server'
+import { getStudent, supabaseAdmin } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { isEligible, generateCertificate } from '@/lib/certificate'
 import { COURSE_BY_ID, isValidCourseId, type CourseId } from '@/lib/courses'
 
@@ -8,12 +9,9 @@ export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const body = await req.json().catch(() => ({})) as { courseId?: string }
     const courseId: CourseId = isValidCourseId(body.courseId) ? body.courseId : 'uk-accounting'
@@ -76,14 +74,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireRequestUser(req)
+    if (auth instanceof NextResponse) return auth
+    const { user } = auth
 
     const { data: certificates } = await supabaseAdmin
       .from('certificates')

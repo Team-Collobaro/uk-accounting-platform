@@ -1,6 +1,10 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const auth = await requireRequestUser(req)
+  if (auth instanceof NextResponse) return auth
+
   const apiKey = process.env.HEYGEN_API_KEY
   if (!apiKey) {
     return NextResponse.json({ error: 'HEYGEN_API_KEY not configured' }, { status: 503 })

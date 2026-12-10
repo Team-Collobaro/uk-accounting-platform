@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServerSupabaseClient } from '@/lib/supabase-server'
+import { requireRequestUser } from '@/lib/auth/request-user'
 import { MODULE_ID_PATTERN } from '@/lib/quiz-security'
 import { canAccessModule, previousModuleId } from '@/lib/course-access'
 
 export async function POST(req: NextRequest) {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const auth = await requireRequestUser(req)
+  if (auth instanceof NextResponse) return auth
+  const { user, supabase } = auth
 
   const { moduleId, sectionId, sectionTitle, notes, keyPoints, status, teachingPointIdx, teachingPoints } =
     await req.json() as {
@@ -55,9 +55,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const supabase = await createServerSupabaseClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const auth = await requireRequestUser(req)
+  if (auth instanceof NextResponse) return auth
+  const { user, supabase } = auth
 
   const moduleId = req.nextUrl.searchParams.get('moduleId')
   if (!moduleId || !MODULE_ID_PATTERN.test(moduleId)) {
