@@ -1,4 +1,21 @@
 import { supabaseAdmin } from '@/lib/supabase-server'
+import type { ClientKind } from '@/lib/auth/session-token'
+
+/**
+ * Student session policy
+ * ----------------------
+ * - `web` slot: ONE active learning session shared by the browser AND the
+ *   desktop app. Signing in on one supersedes the other. Desktop deliberately
+ *   reuses this slot so no schema change is needed and browser+desktop cannot
+ *   run simultaneous exams. "web" therefore means "learning client", not
+ *   "browser only". The concrete client is recorded as `client_kind` in
+ *   session_audit.metadata (descriptive only, never used for authorization).
+ * - `mobile` slot: the companion proctoring phone.
+ * - Session IDs always come from a verified access token, never the body.
+ * - A session that has been superseded can't re-register itself over the newer
+ *   login. The user must sign in again to get a new session.
+ */
+export type SessionPlatform = 'web' | 'mobile'
 
 export interface ClientGeoInfo {
   ip: string
@@ -40,13 +57,27 @@ export function getClientGeoInfo(headers: Headers): ClientGeoInfo {
   return { ip, country, city, userAgent }
 }
 
+/** True when this exact session was previously recorded as superseded. */
+async function wasSuperseded(userId: string, sessionId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from('session_audit')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('session_id', sessionId)
+    .eq('event_type', 'superseded')
+    .limit(1)
+  if (error) return false // fail open, consistent with the rest of this module
+  return (data?.length ?? 0) > 0
+}
+
 export async function registerActiveSession(params: {
   userId: string
-  platform: 'web' | 'mobile'
+  platform: SessionPlatform
   sessionId: string
   geo: ClientGeoInfo
-}) {
-  const { userId, platform, sessionId, geo } = params
+  clientKind?: ClientKind
+}): Promise<{ success: boolean; stale?: boolean; flagged?: boolean; flagReason?: string | null; error?: string }> {
+  const { userId, platform, sessionId, geo, clientKind } = params
 
   try {
     // 1. Fetch previous session to detect location changes / superseded logins
@@ -59,6 +90,12 @@ export async function registerActiveSession(params: {
 
     if (fetchError && fetchError.code !== 'PGRST205') {
       console.warn('[Session] Error fetching previous session:', fetchError.message)
+    }
+
+    // A late request from an already-superseded session must not take the
+    // slot back from the newer login.
+    if (previous?.session_id && previous.session_id !== sessionId && await wasSuperseded(userId, sessionId)) {
+      return { success: false, stale: true }
     }
 
     let flagged = false
@@ -93,7 +130,7 @@ export async function registerActiveSession(params: {
             user_agent: previous.user_agent,
             flagged: false,
             flag_reason: null,
-            metadata: { new_session_id: sessionId },
+            metadata: { new_session_id: sessionId, new_client_kind: clientKind ?? null },
           })
         } catch {
           // ignore audit insert error
@@ -138,6 +175,7 @@ export async function registerActiveSession(params: {
         metadata: {
           previous_session_id: previous?.session_id ?? null,
           previous_country: previous?.current_country ?? null,
+          client_kind: clientKind ?? null,
         },
       })
     } catch (err: unknown) {
@@ -155,11 +193,12 @@ export async function registerActiveSession(params: {
 
 export async function processHeartbeat(params: {
   userId: string
-  platform: 'web' | 'mobile'
+  platform: SessionPlatform
   sessionId: string
   geo: ClientGeoInfo
-}) {
-  const { userId, platform, sessionId, geo } = params
+  clientKind?: ClientKind
+}): Promise<{ valid: boolean; reason?: string; message?: string; flagged?: boolean }> {
+  const { userId, platform, sessionId, geo, clientKind } = params
 
   try {
     const { data: row, error } = await supabaseAdmin
@@ -179,7 +218,14 @@ export async function processHeartbeat(params: {
 
     // If no row exists yet (e.g. session active before feature was launched), register it now
     if (!row) {
-      await registerActiveSession({ userId, platform, sessionId, geo })
+      const registered = await registerActiveSession({ userId, platform, sessionId, geo, clientKind })
+      if (registered.stale) {
+        return {
+          valid: false,
+          reason: 'superseded',
+          message: 'Your account was logged in from another device or window.',
+        }
+      }
       return { valid: true }
     }
 

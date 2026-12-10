@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { apiFetch } from '@/lib/apiClient'
 import { DetectionIncident, IncidentType } from './types'
 
 export interface ReporterOptions {
@@ -17,9 +18,7 @@ export class ProctorIncidentReporter {
     this.sessionId = options.sessionId
     this.fetchFn =
       options.fetchFn ??
-      (typeof fetch !== 'undefined'
-        ? fetch.bind(globalThis)
-        : (() => Promise.resolve({ ok: false } as Response)))
+      ((input: RequestInfo | URL, init?: RequestInit) => apiFetch(String(input), init))
   }
 
   public setSessionId(sessionId?: string | null) {

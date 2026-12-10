@@ -94,7 +94,10 @@ export async function POST(req: NextRequest) {
         role: 'superadmin',
       }, { onConflict: 'user_id' })
 
-      if (insertErr && insertErr.code !== 'PGRST205') {
+      // A missing table must fail the promotion. Previously PGRST205 was swallowed and only the
+      // (editable, no longer authoritative) metadata below was written, which reported success
+      // while granting nothing.
+      if (insertErr) {
         throw insertErr
       }
 

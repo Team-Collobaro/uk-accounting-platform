@@ -20,21 +20,21 @@ export async function isSuperAdmin(user: User | null): Promise<boolean> {
 
   const userEmail = user.email.toLowerCase()
 
-  // 1. Explicit environment variable whitelist
+  // 1. Explicit allowlist: SUPERADMIN_EMAILS plus the address that getSuperAdminEmails() always includes.
   const allowedEmails = getSuperAdminEmails()
   if (allowedEmails.includes(userEmail)) {
     return true
   }
 
-  // 2. Metadata role check
-  if (
-    user.user_metadata?.role === 'superadmin' ||
-    user.app_metadata?.role === 'superadmin'
-  ) {
+  // 2. Server-managed app_metadata. Only the service role can write it. user_metadata is
+  //    editable by the signed-in user (and settable at sign-up), so it is never an authority.
+  if (user.app_metadata?.role === 'superadmin') {
     return true
   }
 
-  // 3. Database check on superadmins table
+  // 3. superadmins table. Row security is enabled with a single own-row SELECT policy and no
+  //    client write policy (migrations 013/014), so rows can only be written with the service role.
+  //    Any lookup failure falls through to "not an administrator".
   try {
     const { data, error } = await supabaseAdmin
       .from('superadmins')
@@ -46,14 +46,7 @@ export async function isSuperAdmin(user: User | null): Promise<boolean> {
       return true
     }
   } catch {
-    // Fail open only if database table is pending migration, but require metadata/env
-  }
-
-  // 4. In development mode fallback: if user email starts with admin or superadmin
-  if (process.env.NODE_ENV !== 'production') {
-    if (userEmail.startsWith('admin') || userEmail.startsWith('superadmin')) {
-      return true
-    }
+    // Fail closed: an unreadable table grants nothing.
   }
 
   return false
